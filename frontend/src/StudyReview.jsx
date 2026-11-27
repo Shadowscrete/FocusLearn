@@ -135,7 +135,9 @@ export default function StudyReview({ progress, mode, onOpenCourses }) {
     );
   }
 
-  const viewed = viewedLessons(progress.courses[course.id]);
+  const record = progress.courses[course.id];
+  const viewed = viewedLessons(record);
+  const completedCount = record.completed?.length ?? 0;
   const entries = reviewQuestions[course.id].flatMap((entry, index) =>
     viewed.includes(index) ? [{ ...entry, lessonTitle: course.lessons[index][0] }] : [],
   );
@@ -150,7 +152,8 @@ export default function StudyReview({ progress, mode, onOpenCourses }) {
           {available.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}
         </select>
       </div>
-      <p>{entries.length} of {course.lessons.length} lessons available for review</p>
+      <p><strong>{completedCount} of {course.lessons.length} lessons complete</strong></p>
+      <p>Review unlocked for {entries.length} of {course.lessons.length} lessons. Opening a lesson unlocks its review material.</p>
       {mode === 'flashcards'
         ? <Flashcards key={course.id} entries={cards} />
         : <Quiz key={course.id} entries={entries} />}

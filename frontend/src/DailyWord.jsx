@@ -20,16 +20,22 @@ const wordsByCourse = {
     [['route', 'The path a map app suggests.'], ['traffic', 'Information that can change the path a map app suggests.']],
     [['largest', 'The number you keep after comparing it with all the others.'], ['compare', 'Check two numbers to see which is greater.']],
     [['program', 'Instructions expressed in a language a computer can run.'], ['display', 'Show a result to the person using the program.']],
+    [['hardware', 'The physical equipment in a computer system.'], ['software', 'Programs and instructions that run on computer equipment.']],
+    [['debugging', 'Finding the cause of a program error and checking the fix.'], ['result', 'What a calculation produces.']],
   ],
   'problem-solving': [
     [['goal', 'A description of what success looks like.'], ['timer', 'A tool that can tell you when ten minutes are up.']],
     [['reminder', 'The message a study timer should show when it reaches zero.'], ['duration', 'The length of time you ask a timer to count.']],
     [['countdown', 'The reusable part that measures how much time is left.'], ['message', 'The text that can be different for a study timer and a break timer.']],
+    [['pattern', 'Something that repeats or follows a rule.'], ['schedule', 'A plan that says when reminders happen.']],
+    [['feature', 'A particular function or capability of an app.'], ['alarm', 'The signal a timer can give when it ends.']],
   ],
   'data-structures': [
     [['playlist', 'An ordered list of songs.'], ['position', 'Where an item sits in a list.']],
     [['queue', 'An ordered collection where the first arrival is served first.'], ['front', 'The part of a queue where the next item leaves.']],
     [['contact', 'An entry you might look up by a name or an ID.'], ['unique', 'A key with this property identifies just one entry.']],
+    [['stack', 'A structure that removes the most recently added item first.'], ['undo', 'Reverse a recent change.']],
+    [['collection', 'A group of items stored together.'], ['choices', 'The options that students picked in the poll.']],
   ],
 };
 

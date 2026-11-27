@@ -222,6 +222,7 @@ footer{border-top:1px solid #c5d0ba;margin-top:1rem}
 .course-catalog-card{display:flex;flex-direction:column;align-items:flex-start}
 .course-catalog-card p{margin-bottom:auto;padding-bottom:1rem}
 .course-catalog-card .button{margin-top:.85rem}
+.course-viewed-count{font-size:.9rem}
 .course-reader .button,.course-catalog-card .button{font:inherit;font-weight:700}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .course-reader-navigation{margin-block:1.25rem}
