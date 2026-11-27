@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockHttpSession;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -49,6 +50,26 @@ class FocuslearnApplicationTests {
 				.andReturn();
 		var session = (MockHttpSession) login.getRequest().getSession(false);
 		mvc.perform(get("/api/auth/session").session(session)).andExpect(status().isOk());
+		mvc.perform(get("/api/auth/student-dashboard").session(session))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.currentStreak").value(1))
+				.andExpect(jsonPath("$.longestStreak").value(1));
+		var repeat = mvc.perform(post("/api/auth/login").contentType("application/json").content(account))
+				.andExpect(status().isOk()).andReturn();
+		var repeatSession = (MockHttpSession) repeat.getRequest().getSession(false);
+		mvc.perform(get("/api/auth/student-dashboard").session(repeatSession))
+				.andExpect(jsonPath("$.currentStreak").value(1));
+		String profile = """
+				{"username":"updated-student"}
+				""";
+		mvc.perform(patch("/api/auth/student-profile").contentType("application/json").content(profile))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(patch("/api/auth/student-profile").session(repeatSession)
+				.contentType("application/json").content(profile))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.username").value("updated-student"));
+		mvc.perform(get("/api/auth/student-dashboard").session(repeatSession))
+				.andExpect(jsonPath("$.username").value("updated-student"));
 		mvc.perform(post("/api/auth/logout").session(session)).andExpect(status().isNoContent());
 		mvc.perform(get("/api/auth/session").session(session)).andExpect(status().isUnauthorized());
 	}

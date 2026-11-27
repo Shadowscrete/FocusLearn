@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/fredoka';
+import '@fontsource/opendyslexic/400.css';
+import '@fontsource/opendyslexic/700.css';
 import './style.css';
 
 const featurePreviews = [
@@ -114,14 +116,21 @@ function LoginForm() {
     const controller = new AbortController();
     fetch('/api/auth/session', { signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(session => { if (session) setUsername(session.username); })
+      .then(session => {
+        if (session?.role === 'STUDENT') window.location.replace('/student');
+        else if (session) setUsername(session.username);
+      })
       .catch(() => {});
     return () => controller.abort();
   }, []);
 
   async function submit(event) {
     event.preventDefault();
-    const body = JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)));
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const body = JSON.stringify({
+      ...values,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
     setPending(true);
     setMessage('');
     try {
@@ -131,7 +140,8 @@ function LoginForm() {
         body,
       });
       const result = await response.json();
-      if (response.ok) setUsername(result.username);
+      if (response.ok && result.role === 'STUDENT') window.location.replace('/student');
+      else if (response.ok) setUsername(result.username);
       else setMessage(result.message || 'Could not log in. Please try again.');
     } catch {
       setMessage('Could not reach FocusLearn. Please try again.');
@@ -173,6 +183,305 @@ function LoginForm() {
       )}
       <p role="status">{message}</p>
     </>
+  );
+}
+
+const avatarNames = ['Pebble', 'Orbit', 'Sprout', 'Pixel', 'Comet', 'Nova'];
+
+function avatarPath(name) {
+  return `/avatars/${name.toLowerCase()}.svg`;
+}
+
+function ProfileSettings({ username, avatar, onAvatarChange, onUsernameChange }) {
+  return (
+    <>
+      <div className="signup-form">
+        <label htmlFor="profile-username">Username</label>
+        <input id="profile-username" autoComplete="username" required minLength={3} maxLength={50}
+          value={username} onChange={event => onUsernameChange(event.target.value)} />
+      </div>
+        <fieldset className="avatar-picker" aria-describedby="avatar-storage">
+          <legend>Choose an avatar</legend>
+          <p id="avatar-storage">Your choice is saved on this browser.</p>
+          <div className="avatar-options">
+            <label className="avatar-option">
+              <input type="radio" name="profile-avatar" checked={!avatar} onChange={() => onAvatarChange('')} />
+              <span className="student-account-avatar" aria-hidden="true">{Array.from(username)[0]?.toUpperCase()}</span>
+              <span className="avatar-option-name">Initial</span>
+            </label>
+            {avatarNames.map(option => (
+              <label className="avatar-option" key={option}>
+                <input type="radio" name="profile-avatar" checked={avatar === option}
+                  onChange={() => onAvatarChange(option)} />
+                <img src={avatarPath(option)} alt="" width="44" height="44" />
+                <span className="avatar-option-name">{option}</span>
+              </label>
+            ))}
+          </div>
+          <p className="avatar-credit"><a href="https://www.dicebear.com/styles/bottts/">Bottts avatars by Pablo Stanley via DiceBear</a></p>
+        </fieldset>
+    </>
+  );
+}
+
+const defaultPreferences = { dark: false, dyslexia: false };
+const settingsTabs = ['Profile', 'Preferences'];
+
+function SettingsTabs({ tab, onTabChange }) {
+  function navigateTabs(event, index) {
+    const targets = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 };
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    const next = settingsTabs[targets[event.key]];
+    onTabChange(next);
+    document.getElementById(`settings-tab-${next}`).focus();
+  }
+
+  return (
+    <div className="profile-tabs" role="tablist" aria-label="Settings">
+      {settingsTabs.map((name, index) => (
+        <button key={name} id={`settings-tab-${name}`} type="button" role="tab"
+          aria-selected={tab === name} aria-controls="settings-tab-panel" tabIndex={tab === name ? 0 : -1}
+          onClick={() => onTabChange(name)} onKeyDown={event => navigateTabs(event, index)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PreferencesSettings({ preferences, onChange }) {
+  return (
+    <div className="preferences-list">
+      <label className="preference-option">
+        <input type="checkbox" checked={preferences.dark} onChange={event => onChange('dark', event.target.checked)} />
+        <span>Dark mode</span>
+      </label>
+      <label className="preference-option">
+        <input type="checkbox" checked={preferences.dyslexia} onChange={event => onChange('dyslexia', event.target.checked)} />
+        <span>Dyslexia mode</span>
+      </label>
+      <p>These preferences are saved in this browser.</p>
+    </div>
+  );
+}
+
+function StudentDashboard() {
+  const [dashboard, setDashboard] = useState(null);
+  const [message, setMessage] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
+  const [accountPanel, setAccountPanel] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [settingsTab, setSettingsTab] = useState('Profile');
+  const [preferences, setPreferences] = useState(defaultPreferences);
+  const [draft, setDraft] = useState(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/auth/student-dashboard', { signal: controller.signal })
+      .then(response => {
+        if (response.status === 401 || response.status === 403) {
+          window.location.replace('/auth?mode=login');
+          return null;
+        }
+        if (!response.ok) throw new Error('Dashboard unavailable');
+        return response.json();
+      })
+      .then(data => {
+        if (!data) return;
+        setDashboard(data);
+        try {
+          const saved = window.localStorage.getItem(`focuslearn.avatar.${data.accountId}`);
+          if (avatarNames.includes(saved)) setAvatar(saved);
+          const stored = JSON.parse(window.localStorage.getItem(`focuslearn.preferences.${data.accountId}`));
+          if (stored) setPreferences({ dark: stored.dark === true, dyslexia: stored.dyslexia === true });
+        } catch {
+          setMessage('Could not load your saved settings in this browser.');
+        }
+      })
+      .catch(error => {
+        if (error.name !== 'AbortError') setMessage('Could not load your dashboard. Refresh the page to try again.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function saveSettings(event) {
+    event.preventDefault();
+    const username = draft.username.trim();
+    if (username.length < 3 || username.length > 50) {
+      setSettingsTab('Profile');
+      setSettingsMessage('Enter a username of 3 to 50 characters.');
+      return;
+    }
+
+    setSavingSettings(true);
+    setSettingsMessage('');
+    let usernameSaved = false;
+    try {
+      if (username !== dashboard.username) {
+        const response = await fetch('/api/auth/student-profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username }),
+        });
+        if (response.status === 401 || response.status === 403) {
+          window.location.replace('/auth?mode=login');
+          return;
+        }
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) {
+          setSettingsTab('Profile');
+          setSettingsMessage(result?.message || 'Could not save your username. Please try again.');
+          return;
+        }
+        setDashboard(current => ({ ...current, username: result.username }));
+        setDraft(current => ({ ...current, username: result.username }));
+        usernameSaved = true;
+      }
+    } catch {
+      setSettingsMessage('Could not reach FocusLearn. Please try again.');
+      return;
+    } finally {
+      setSavingSettings(false);
+    }
+
+    try {
+      if (draft.avatar !== avatar) {
+        window.localStorage.setItem(`focuslearn.avatar.${dashboard.accountId}`, draft.avatar);
+        setAvatar(draft.avatar);
+      }
+      if (draft.preferences !== preferences) {
+        window.localStorage.setItem(`focuslearn.preferences.${dashboard.accountId}`, JSON.stringify(draft.preferences));
+        setPreferences(draft.preferences);
+      }
+    } catch {
+      setSettingsMessage(usernameSaved
+        ? 'Username saved. Could not save all browser settings.'
+        : 'Could not save all settings in this browser.');
+      return;
+    }
+    setSettingsMessage('Settings saved.');
+  }
+
+  async function logout() {
+    setSigningOut(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('Logout failed');
+      window.location.replace('/');
+    } catch {
+      setMessage('Could not log out. Please try again.');
+      setSigningOut(false);
+    }
+  }
+
+  const course = dashboard?.recentCourse;
+  return (
+    <div className="student-layout" data-theme={preferences.dark ? 'dark' : undefined}
+      data-reading-font={preferences.dyslexia ? 'dyslexia' : undefined}>
+      <a className="skip" href="#student-main">Skip to content</a>
+      <header className="student-header">
+        <a className="brand" href="/">FocusLearn<span>.</span></a>
+        {dashboard && (
+          <details className="student-account" onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary').focus();
+            }
+          }}>
+            <summary>
+              <span className="student-account-avatar" aria-hidden="true">
+                {avatar ? <img src={avatarPath(avatar)} alt="" /> : Array.from(dashboard.username)[0]?.toUpperCase()}
+              </span>
+              <span className="student-account-name">{dashboard.username}</span>
+              <span className="student-account-chevron" aria-hidden="true" />
+            </summary>
+            <div className="student-account-menu">
+              <button type="button" onClick={event => {
+                if (accountPanel !== 'settings') {
+                  setDraft({ username: dashboard.username, avatar, preferences });
+                  setSettingsMessage('');
+                  setSettingsTab('Profile');
+                }
+                setAccountPanel('settings');
+                event.currentTarget.closest('details').open = false;
+              }}>Settings</button>
+              <button type="button" onClick={event => {
+                setAccountPanel('help');
+                event.currentTarget.closest('details').open = false;
+              }}>Help</button>
+              <button type="button" onClick={logout} disabled={signingOut}>
+                {signingOut ? 'Logging out…' : 'Log out'}
+              </button>
+            </div>
+          </details>
+        )}
+      </header>
+      <aside className="student-sidebar">
+        <nav aria-label="Study tools">
+          <button type="button" aria-current={accountPanel ? undefined : 'page'}
+            onClick={() => {
+              setAccountPanel('');
+              document.getElementById('student-main').focus();
+            }}>Dashboard</button>
+          <button type="button" aria-disabled="true">Course</button>
+          <button type="button" aria-disabled="true">Flashcards</button>
+          <button type="button" aria-disabled="true">Quiz</button>
+        </nav>
+      </aside>
+      <main id="student-main" className="student-main" tabIndex={-1}>
+        <h1>{dashboard ? `Welcome, ${dashboard.username}` : 'Student dashboard'}</h1>
+        <p role="status">{message || (!dashboard ? 'Loading your dashboard…' : '')}</p>
+        {accountPanel && (
+          <section className="student-card student-account-panel" aria-labelledby="account-panel-title">
+            <h2 id="account-panel-title">{accountPanel === 'settings' ? 'Settings' : 'Help'}</h2>
+            {accountPanel === 'settings'
+              ? <form noValidate onSubmit={saveSettings}>
+                <SettingsTabs tab={settingsTab} onTabChange={setSettingsTab} />
+                <fieldset className="settings-fields" disabled={savingSettings}
+                  id="settings-tab-panel" role="tabpanel" aria-labelledby={`settings-tab-${settingsTab}`}>
+                  {settingsTab === 'Profile'
+                    ? <ProfileSettings username={draft.username} avatar={draft.avatar}
+                      onAvatarChange={avatar => setDraft(current => ({ ...current, avatar }))}
+                      onUsernameChange={username => setDraft(current => ({ ...current, username }))} />
+                    : <PreferencesSettings preferences={draft.preferences} onChange={(name, value) =>
+                      setDraft(current => ({ ...current, preferences: { ...current.preferences, [name]: value } }))} />}
+                </fieldset>
+                <p role="status">{settingsMessage}</p>
+                <button className="button" disabled={savingSettings}>{savingSettings ? 'Saving…' : 'Save'}</button>
+              </form>
+              : <>
+                <p>Log in each day to build your streak. Course progress appears here after you open a lesson.</p>
+                <button className="button outline" type="button" onClick={() => setAccountPanel('')}>Close</button>
+              </>}
+          </section>
+        )}
+        {dashboard && !accountPanel && (
+          <div className="student-cards">
+            <section className="student-card streak-card">
+              <h2>Daily streak</h2>
+              <p className="streak-number">{dashboard.currentStreak} {dashboard.currentStreak === 1 ? 'day' : 'days'}</p>
+              <p>Best streak: {dashboard.longestStreak} {dashboard.longestStreak === 1 ? 'day' : 'days'}</p>
+            </section>
+            <section className="student-card">
+              <h2>Keep learning</h2>
+              {course ? (
+                <>
+                  <h3>{course.title}</h3>
+                  <p>Pick up where you left off. One page at a time is enough.</p>
+                  <label htmlFor="course-progress">Course progress</label>
+                  <progress id="course-progress" value={course.completedPages} max={course.totalPages} />
+                  <p>{course.completedPages} of {course.totalPages} pages complete</p>
+                </>
+              ) : <p>Your most recent course will appear here after you open a lesson.</p>}
+            </section>
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -273,5 +582,8 @@ function App() {
   );
 }
 
-const isAuthPage = window.location.pathname.replace(/\/$/, '') === '/auth';
-createRoot(document.getElementById('root')).render(isAuthPage ? <AuthPage /> : <App />);
+const pagePath = window.location.pathname.replace(/\/$/, '');
+if (pagePath === '/student') document.title = 'Student dashboard | FocusLearn';
+createRoot(document.getElementById('root')).render(
+  pagePath === '/auth' ? <AuthPage /> : pagePath === '/student' ? <StudentDashboard /> : <App />,
+);
