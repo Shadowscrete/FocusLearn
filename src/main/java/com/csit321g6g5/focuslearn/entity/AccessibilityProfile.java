@@ -10,16 +10,16 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "accessibility_profiles")
+@Table(name = "accessibility_profile")
 public class AccessibilityProfile {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer profileID;
+    @GeneratedValue(strategy = GenerationType.IDENTITY) @jakarta.persistence.Column(name = "id")
+    private Long profileID;
 
     @JsonIgnore
     @OneToOne
-    @JoinColumn(name = "userID", nullable = false, unique = true)
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
     private String fontFamily;
@@ -30,11 +30,11 @@ public class AccessibilityProfile {
     private Float lineSpacing = 1.0f;
     private Float letterSpacing = 0.0f;
 
-    public Integer getProfileID() {
+    public Long getProfileID() {
         return profileID;
     }
 
-    public void setProfileID(Integer profileID) {
+    public void setProfileID(Long profileID) {
         this.profileID = profileID;
     }
 

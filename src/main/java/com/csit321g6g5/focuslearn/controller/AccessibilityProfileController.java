@@ -17,14 +17,14 @@ public class AccessibilityProfileController {
     return repository.findAll(); 
   }
   @GetMapping("/{id}") 
-  public ResponseEntity<AccessibilityProfile> getById(@PathVariable Integer id) {
+  public ResponseEntity<AccessibilityProfile> getById(@PathVariable Long id) {
     return repository.findById(id).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
   }
 
   @PostMapping public AccessibilityProfile create(@RequestBody AccessibilityProfile item) {
      item.setProfileID(null); return repository.save(item); 
     }
-  @PutMapping("/{id}") public ResponseEntity<AccessibilityProfile> update(@PathVariable Integer id,@RequestBody AccessibilityProfile item) {
+  @PutMapping("/{id}") public ResponseEntity<AccessibilityProfile> update(@PathVariable Long id,@RequestBody AccessibilityProfile item) {
     
     if(!repository.existsById(id)) return ResponseEntity.notFound().build();
     item.setProfileID(id);
@@ -32,7 +32,7 @@ public class AccessibilityProfileController {
     return ResponseEntity.ok(repository.save(item));
   }
   
-  @DeleteMapping("/{id}") public ResponseEntity<Void> delete(@PathVariable Integer id) {
+  @DeleteMapping("/{id}") public ResponseEntity<Void> delete(@PathVariable Long id) {
     if(!repository.existsById(id)) return ResponseEntity.notFound().build();
     repository.deleteById(id); return ResponseEntity.noContent().build();
   }

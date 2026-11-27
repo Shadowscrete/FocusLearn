@@ -1,0 +1,55 @@
+package com.csitg5g6.focuslearn;
+
+import com.csitg5g6.focuslearn.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.mock.web.MockHttpSession;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class FocuslearnApplicationTests {
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private UserRepository users;
+
+	@Test
+	void contextLoads() {
+	}
+
+	@Test
+	void registersAccountAndRejectsDuplicate() throws Exception {
+		String account = """
+				{"username":"demo-student","email":"demo@example.test","password":"demo study password"}
+				""";
+		mvc.perform(post("/api/auth/register").contentType("application/json").content(account))
+				.andExpect(status().isCreated());
+		assertThat(users.findByEmail("demo@example.test").orElseThrow().getPasswordHash())
+				.startsWith("pbkdf2-sha256$600000$")
+				.doesNotContain("demo study password");
+		mvc.perform(post("/api/auth/register").contentType("application/json").content(account))
+				.andExpect(status().isConflict());
+		mvc.perform(post("/api/auth/login").contentType("application/json")
+				.content(account.replace("demo study password", "incorrect password")))
+				.andExpect(status().isUnauthorized());
+		var login = mvc.perform(post("/api/auth/login").contentType("application/json").content(account))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.username").value("demo-student"))
+				.andReturn();
+		var session = (MockHttpSession) login.getRequest().getSession(false);
+		mvc.perform(get("/api/auth/session").session(session)).andExpect(status().isOk());
+		mvc.perform(post("/api/auth/logout").session(session)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/auth/session").session(session)).andExpect(status().isUnauthorized());
+	}
+}
