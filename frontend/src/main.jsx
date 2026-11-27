@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ArrowRight, BookOpen, CircleHelp, Flame, Focus, LayoutDashboard, Layers, Puzzle } from 'lucide-react';
+import StarterCourse, { courseProgressKey, recentStarterCourse } from './StarterCourse.jsx';
+import StudyReview from './StudyReview.jsx';
+import DailyWord from './DailyWord.jsx';
 import '@fontsource-variable/fredoka';
 import '@fontsource/opendyslexic/400.css';
 import '@fontsource/opendyslexic/700.css';
@@ -7,6 +11,8 @@ import './style.css';
 
 const featurePreviews = [
   {
+    accent: 'course',
+    icon: BookOpen,
     label: 'Example course',
     heading: 'Meet the solar system',
     description: 'The Sun is a star. Eight planets travel around it.',
@@ -19,12 +25,16 @@ const featurePreviews = [
     ),
   },
   {
+    accent: 'focus',
+    icon: Focus,
     label: 'Focus Mode',
     heading: 'One idea at a time',
     description: 'Focus Mode hides menus and other distractions so you can give the lesson your full attention.',
     detail: <p className="preview-detail">Just the lesson on screen</p>,
   },
   {
+    accent: 'streak',
+    icon: Flame,
     label: 'Daily Streak',
     heading: '3 study days in a row',
     description: 'See how many days in a row you’ve studied. Even a short lesson counts.',
@@ -32,31 +42,43 @@ const featurePreviews = [
   },
 ];
 
+const studyPages = {
+  course: { label: 'Course', icon: BookOpen },
+  flashcards: { label: 'Flashcards', icon: Layers },
+  quiz: { label: 'Quiz', icon: CircleHelp },
+};
+
 function FeaturePreview() {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   useEffect(() => {
+    if (paused) return;
     const timer = window.setInterval(() => {
       setActiveIndex(index => (index + 1) % featurePreviews.length);
     }, 3000);
 
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
 
-  const { label, heading, description, detail } = featurePreviews[activeIndex];
+  const { label, heading, description, detail, accent, icon: Icon } = featurePreviews[activeIndex];
   const previous = featurePreviews[(activeIndex + featurePreviews.length - 1) % featurePreviews.length];
   const next = featurePreviews[(activeIndex + 1) % featurePreviews.length];
 
   return (
-    <div className="preview-stack" aria-live="off">
-      <div className="preview-peek preview-peek-previous" aria-hidden="true">{previous.label}</div>
-      <div className="preview-peek preview-peek-next" aria-hidden="true">{next.label}</div>
-      <div className="preview">
-        <p className="label">{label}</p>
-        <h2>{heading}</h2>
-        <p>{description}</p>
-        {detail}
+    <div>
+      <div className="preview-stack" id="feature-previews" aria-live="off">
+        <div className="preview-peek preview-peek-previous" aria-hidden="true">{previous.label}</div>
+        <div className="preview-peek preview-peek-next" aria-hidden="true">{next.label}</div>
+        <div className="preview" data-accent={accent}>
+          <p className="label"><span className="preview-icon"><Icon size={20} aria-hidden="true" /></span>{label}</p>
+          <h2>{heading}</h2>
+          <p>{description}</p>
+          {detail}
+        </div>
       </div>
+      <button className="carousel-toggle" type="button" aria-controls="feature-previews"
+        onClick={() => setPaused(current => !current)}>{paused ? 'Resume previews' : 'Pause previews'}</button>
     </div>
   );
 }
@@ -254,12 +276,16 @@ function PreferencesSettings({ preferences, onChange }) {
   return (
     <div className="preferences-list">
       <label className="preference-option">
-        <input type="checkbox" checked={preferences.dark} onChange={event => onChange('dark', event.target.checked)} />
         <span>Dark mode</span>
+        <input className="visually-hidden" type="checkbox" role="switch" checked={preferences.dark}
+          onChange={event => onChange('dark', event.target.checked)} />
+        <span className="preference-switch" aria-hidden="true" />
       </label>
       <label className="preference-option">
-        <input type="checkbox" checked={preferences.dyslexia} onChange={event => onChange('dyslexia', event.target.checked)} />
         <span>Dyslexia mode</span>
+        <input className="visually-hidden" type="checkbox" role="switch" checked={preferences.dyslexia}
+          onChange={event => onChange('dyslexia', event.target.checked)} />
+        <span className="preference-switch" aria-hidden="true" />
       </label>
       <p>These preferences are saved in this browser.</p>
     </div>
@@ -277,6 +303,9 @@ function StudentDashboard() {
   const [draft, setDraft] = useState(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
+  const [courseProgress, setCourseProgress] = useState({});
+  const [initialCourseId, setInitialCourseId] = useState(null);
+  const [focusMode, setFocusMode] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -297,6 +326,8 @@ function StudentDashboard() {
           if (avatarNames.includes(saved)) setAvatar(saved);
           const stored = JSON.parse(window.localStorage.getItem(`focuslearn.preferences.${data.accountId}`));
           if (stored) setPreferences({ dark: stored.dark === true, dyslexia: stored.dyslexia === true });
+          const progress = JSON.parse(window.localStorage.getItem(courseProgressKey(data.accountId)));
+          if (progress) setCourseProgress(progress);
         } catch {
           setMessage('Could not load your saved settings in this browser.');
         }
@@ -378,14 +409,43 @@ function StudentDashboard() {
     }
   }
 
-  const course = dashboard?.recentCourse;
+  function updateCourseProgress(progress) {
+    setCourseProgress(progress);
+    try {
+      window.localStorage.setItem(courseProgressKey(dashboard.accountId), JSON.stringify(progress));
+    } catch {
+      setMessage('Course progress could not be saved in this browser.');
+    }
+  }
+
+  const course = recentStarterCourse(courseProgress) ?? dashboard?.recentCourse;
+
+  function openStudyPage(page, courseId = null) {
+    setFocusMode(false);
+    setInitialCourseId(courseId);
+    setAccountPanel(page);
+    document.getElementById('student-main').focus();
+  }
+
+  function takeBreak() {
+    updateCourseProgress(courseProgress);
+    openStudyPage('');
+  }
+
   return (
     <div className="student-layout" data-theme={preferences.dark ? 'dark' : undefined}
-      data-reading-font={preferences.dyslexia ? 'dyslexia' : undefined}>
+      data-reading-font={preferences.dyslexia ? 'dyslexia' : undefined}
+      data-focus-mode={focusMode ? 'on' : undefined}>
       <a className="skip" href="#student-main">Skip to content</a>
-      <header className="student-header">
+      <header className="student-header" hidden={focusMode}>
         <a className="brand" href="/">FocusLearn<span>.</span></a>
         {dashboard && (
+          <div className="student-header-actions">
+          <button className="button outline daily-word-button" type="button"
+            aria-current={accountPanel === 'daily-word' ? 'page' : undefined}
+            onClick={() => openStudyPage('daily-word')}>
+            <Puzzle size={19} aria-hidden="true" /> Daily Word
+          </button>
           <details className="student-account" onKeyDown={event => {
             if (event.key === 'Escape') {
               event.currentTarget.open = false;
@@ -418,24 +478,36 @@ function StudentDashboard() {
               </button>
             </div>
           </details>
+          </div>
         )}
       </header>
-      <aside className="student-sidebar">
+      <aside className="student-sidebar" hidden={focusMode}>
         <nav aria-label="Study tools">
           <button type="button" aria-current={accountPanel ? undefined : 'page'}
-            onClick={() => {
-              setAccountPanel('');
-              document.getElementById('student-main').focus();
-            }}>Dashboard</button>
-          <button type="button" aria-disabled="true">Course</button>
-          <button type="button" aria-disabled="true">Flashcards</button>
-          <button type="button" aria-disabled="true">Quiz</button>
+            onClick={() => openStudyPage('')}><LayoutDashboard size={19} aria-hidden="true" />Dashboard</button>
+          {Object.entries(studyPages).map(([page, { label, icon: Icon }]) => (
+            <button key={page} type="button" data-study-page={page} aria-current={accountPanel === page ? 'page' : undefined}
+              onClick={() => openStudyPage(page)}><Icon size={19} aria-hidden="true" />{label}</button>
+          ))}
         </nav>
       </aside>
       <main id="student-main" className="student-main" tabIndex={-1}>
-        <h1>{dashboard ? `Welcome, ${dashboard.username}` : 'Student dashboard'}</h1>
+        {!focusMode && <h1>{accountPanel === 'daily-word' ? 'Daily Word'
+          : studyPages[accountPanel]?.label ?? (dashboard ? `Welcome, ${dashboard.username}` : 'Student dashboard')}</h1>}
         <p role="status">{message || (!dashboard ? 'Loading your dashboard…' : '')}</p>
-        {accountPanel && (
+        {dashboard && accountPanel === 'course' && (
+          <StarterCourse key={initialCourseId ?? 'catalog'} initialCourseId={initialCourseId}
+            progress={courseProgress} onProgressChange={updateCourseProgress}
+            focusMode={focusMode} onToggleFocus={() => setFocusMode(current => !current)} onTakeBreak={takeBreak} />
+        )}
+        {dashboard && (accountPanel === 'flashcards' || accountPanel === 'quiz') && (
+          <StudyReview key={accountPanel} progress={courseProgress} mode={accountPanel}
+            onOpenCourses={() => openStudyPage('course')} />
+        )}
+        {dashboard && accountPanel === 'daily-word' && (
+          <DailyWord accountId={dashboard.accountId} progress={courseProgress} onOpenCourses={() => openStudyPage('course')} />
+        )}
+        {(accountPanel === 'settings' || accountPanel === 'help') && (
           <section className="student-card student-account-panel" aria-labelledby="account-panel-title">
             <h2 id="account-panel-title">{accountPanel === 'settings' ? 'Settings' : 'Help'}</h2>
             {accountPanel === 'settings'
@@ -462,12 +534,17 @@ function StudentDashboard() {
         {dashboard && !accountPanel && (
           <div className="student-cards">
             <section className="student-card streak-card">
-              <h2>Daily streak</h2>
+              <h2 className="dashboard-card-title"><span className="dashboard-card-icon"><Flame size={23} aria-hidden="true" /></span>Daily streak</h2>
               <p className="streak-number">{dashboard.currentStreak} {dashboard.currentStreak === 1 ? 'day' : 'days'}</p>
-              <p>Best streak: {dashboard.longestStreak} {dashboard.longestStreak === 1 ? 'day' : 'days'}</p>
+              {dashboard.longestStreak > 0 ? (
+                <dl className="streak-record">
+                  <dt>Longest streak</dt>
+                  <dd>{dashboard.longestStreak} {dashboard.longestStreak === 1 ? 'day' : 'days'}</dd>
+                </dl>
+              ) : <p>Log in on consecutive days to build a streak.</p>}
             </section>
-            <section className="student-card">
-              <h2>Keep learning</h2>
+            <section className="student-card keep-learning-card">
+              <h2 className="dashboard-card-title"><span className="dashboard-card-icon"><BookOpen size={23} aria-hidden="true" /></span>Keep learning</h2>
               {course ? (
                 <>
                   <h3>{course.title}</h3>
@@ -477,6 +554,10 @@ function StudentDashboard() {
                   <p>{course.completedPages} of {course.totalPages} pages complete</p>
                 </>
               ) : <p>Your most recent course will appear here after you open a lesson.</p>}
+              <button className="keep-learning-link" type="button"
+                onClick={() => openStudyPage('course', course?.id ?? null)}>
+                {course?.id ? 'Open course' : 'Browse courses'} <ArrowRight size={18} aria-hidden="true" />
+              </button>
             </section>
           </div>
         )}

@@ -1,0 +1,158 @@
+﻿import React, { useEffect, useRef, useState } from 'react';
+
+import LessonSpeech from './LessonSpeech.jsx';
+
+export const courses = [
+  {
+    id: 'computer-science',
+    title: 'Introduction to Computer Science',
+    description: 'See how computers use information and follow instructions.',
+    chapter: 1,
+    lessons: [
+      ['Computing in everyday life', 'Computer science studies how computers use information to solve problems. A map app, for example, compares routes and suggests a way to get somewhere.', 'Name one app you use. What information do you give it, and what does it give you back?', 'In the map app, input is the information it receives, such as your starting location and destination. The app processes that information by comparing possible routes. The route it displays is the output. If traffic changes, the app can use that new information to suggest a different route.'],
+      ['What is an algorithm?', 'An algorithm is a set of steps for solving a problem. To find the largest number in a list, compare each number with the largest one you have seen so far.', 'Try it with 4, 9, and 2. Which number do you keep after each comparison?', 'Start with the first number as your largest so far. For 4, 9, and 2, start with 4, replace it with 9, then keep 9 when you compare it with 2. Starting with 0 would give the wrong result for an all-negative list, because 0 is larger than every number in that list and is not one of its entries.'],
+      ['From steps to a program', 'A program expresses instructions in a language a computer can run. A program could read a list of numbers, find the largest one, and display the result.', 'What should the program tell someone who gives it an empty list?', 'A program can handle special inputs by checking them before it runs the usual steps. For an empty list, it can display a message saying there is no number to compare. For a list with one number, that number is already the largest.'],
+    ],
+  },
+  {
+    id: 'problem-solving',
+    title: 'Break Down a Problem',
+    description: 'Turn a big task into smaller steps you can test.',
+    chapter: 2,
+    lessons: [
+      ['Start with the goal', 'Before choosing steps, describe what a successful result looks like. For a study timer, the goal might be to remind you when ten minutes are up.', 'How would you tell whether your study timer worked?', 'A useful goal describes something you can observe. For a ten-minute timer, you can start it, wait ten minutes, and check whether a reminder appears. A goal such as “make studying easier” is harder to test because it does not say what the timer should do.'],
+      ['Split the task', 'A smaller task is often easier to work on. A study timer needs to accept a duration, count down, and display a message when the time is up.', 'Which part of the timer could you try first?', 'You can test the duration input, countdown, and reminder separately. If the timer counts down to zero but stays silent, start by checking what happens when it reaches zero. That narrows the problem to the step that should show the reminder.'],
+      ['Reuse a solution', 'A countdown also works for a break timer. You can keep the countdown steps and change the length of time or the message at the end.', 'What would you change to use the same timer for a five-minute break?', 'Keep the countdown as a reusable part. Give it a duration and a message when you start it. A study timer could use ten minutes and say “Study time is up,” while a break timer could use five minutes and say “Break is over.”'],
+    ],
+  },
+  {
+    id: 'data-structures',
+    title: 'Organize Data',
+    description: 'Explore lists, queues, and ways to look things up.',
+    chapter: 3,
+    lessons: [
+      ['Make a list', 'A list keeps items in order. A playlist uses that order to decide which song comes next.', 'In the list apple, mango, banana, which item comes after mango?', 'An item’s position tells you where it sits in a list. Moving the first song to the end of a playlist changes when it plays, even though the playlist still contains the same songs. A list can also keep repeated items, such as a song you want to hear twice.'],
+      ['Take turns with a queue', 'A queue handles items in the order they arrive. If three people join a line, the person who arrived first goes first.', 'Mia joins a queue, then Sam, then Jo. Who goes after Mia?', 'Items join the back of a queue and leave from the front. This is called first in, first out. If Mia and Sam are waiting and Mia leaves, Sam is now at the front. A new arrival joins behind Sam.'],
+      ['Look up a value', 'A key helps you find a matching value. In a contact list, a name can be the key and a phone number can be the value.', 'If a bus timetable uses a route number as a key, what could it return?', 'For a lookup that returns one exact contact, the key should identify that contact uniquely. A name may be shared by two people. A unique contact ID lets you look up the right entry even if the names match.'],
+    ],
+  },
+];
+
+export function courseProgressKey(accountId) {
+  return `focuslearn.courses.${accountId}`;
+}
+
+export function viewedLessons(record) {
+  if (!record) return [];
+  return record.viewed ?? [...new Set([...(record.completed ?? []), record.index ?? 0])];
+}
+
+export function recentStarterCourse(progress) {
+  const course = courses.find(item => item.id === progress.recent);
+  if (!course) return null;
+  return {
+    id: course.id,
+    title: course.title,
+    completedPages: progress.courses?.[course.id]?.completed?.length ?? 0,
+    totalPages: course.lessons.length,
+  };
+}
+
+export default function StarterCourse({
+  progress, onProgressChange, initialCourseId = null, focusMode, onToggleFocus, onTakeBreak,
+}) {
+  const [selected, setSelected] = useState(initialCourseId);
+  const [readingRate, setReadingRate] = useState('1');
+  const heading = useRef(null);
+  const course = courses.find(item => item.id === selected);
+  const record = progress.courses?.[selected];
+  const index = record?.index ?? 0;
+  const [title, explanation, practice, example] = course?.lessons[index] ?? [];
+  const completed = record?.completed ?? [];
+
+  useEffect(() => { heading.current?.focus(); }, [selected, index]);
+
+  function saveCourse(id, nextIndex, finished) {
+    const viewed = [...new Set([...viewedLessons(progress.courses?.[id]), nextIndex])];
+    onProgressChange({
+      recent: id,
+      courses: { ...progress.courses, [id]: { index: nextIndex, completed: finished, viewed } },
+    });
+  }
+
+  if (!course) {
+    return (
+      <section className="course-catalog" aria-labelledby="course-catalog-title">
+        <h2 id="course-catalog-title" ref={heading} tabIndex={-1}>Choose a course</h2>
+        <div className="course-catalog-grid">
+          {courses.map(item => {
+            const saved = progress.courses?.[item.id];
+            const count = saved?.completed?.length ?? 0;
+            const total = item.lessons.length;
+            return (
+              <article className="student-card course-catalog-card" key={item.id}>
+                <h3>{item.title}</h3>
+                <p>{item.description}</p>
+                <label htmlFor={`progress-${item.id}`}>{count} of {total} lessons complete</label>
+                <progress id={`progress-${item.id}`} aria-label={`${item.title}: ${count} of ${total} lessons complete`}
+                  value={count} max={total} />
+                <button className="button" type="button" onClick={() => {
+                  saveCourse(item.id, saved?.index ?? 0, saved?.completed ?? []);
+                  setSelected(item.id);
+                }}>
+                  {count === total ? 'Review course' : saved ? 'Continue course' : 'Start course'}
+                  <span className="visually-hidden">: {item.title}</span>
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  const CourseTitle = focusMode ? 'h1' : 'h2';
+  const LessonTitle = focusMode ? 'h2' : 'h3';
+  return (
+    <section className="student-card course-reader" aria-labelledby="starter-course-title">
+      <div className="course-reader-tools">
+        {!focusMode && <button className="button outline" type="button" onClick={() => setSelected(null)}>All courses</button>}
+        <button className="button outline" type="button" onClick={onToggleFocus}>
+          {focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+        </button>
+      </div>
+      <CourseTitle id="starter-course-title">{course.title}</CourseTitle>
+      <p>Lesson {index + 1} of {course.lessons.length} · {completed.length} complete</p>
+      <LessonTitle ref={heading} tabIndex={-1}>{title}</LessonTitle>
+      <LessonSpeech key={`${selected}-${index}`}
+        rate={readingRate} onRateChange={setReadingRate}
+        paragraphs={[title, explanation, `Worked example. ${example}`, `Try it. ${practice}`]} />
+      <p>{explanation}</p>
+      <section className="lesson-example" aria-labelledby="lesson-example">
+        <h4 id="lesson-example">Worked example</h4>
+        <p>{example}</p>
+      </section>
+      <p><strong>Try it</strong> {practice}</p>
+      <nav aria-label="Lesson navigation" className="course-reader-navigation">
+        <button className="button outline" type="button" disabled={index === 0}
+          onClick={() => saveCourse(selected, index - 1, completed)}>Previous lesson</button>
+        <button className="button" type="button" disabled={completed.length === course.lessons.length && index === course.lessons.length - 1}
+          onClick={() => {
+            const nextCompleted = [...new Set([...completed, index])];
+            saveCourse(selected, Math.min(index + 1, course.lessons.length - 1), nextCompleted);
+          }}>
+          {index < course.lessons.length - 1
+            ? (completed.includes(index) ? 'Next lesson' : 'Complete and continue')
+            : (completed.includes(index) ? 'Course complete' : 'Complete lesson')}
+        </button>
+      </nav>
+      <button className="button outline course-break" type="button" onClick={onTakeBreak}>Save and take a break</button>
+      <p className="course-source">
+        Based on <a href={`https://openstax.org/books/introduction-computer-science/pages/${course.chapter}-introduction`}>
+          Introduction to Computer Science, Chapter {course.chapter}
+        </a> by Jean-Claude Franchitti, OpenStax. FocusLearn rewrote the explanations and examples.
+        {' '}<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>.
+      </p>
+    </section>
+  );
+}
