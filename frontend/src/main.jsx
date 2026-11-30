@@ -50,16 +50,14 @@ const studyPages = {
 
 function FeaturePreview() {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-
   useEffect(() => {
-    if (paused) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const timer = window.setInterval(() => {
       setActiveIndex(index => (index + 1) % featurePreviews.length);
-    }, 3000);
+    }, 10000);
 
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, []);
 
   const { label, heading, description, detail, accent, icon: Icon } = featurePreviews[activeIndex];
   const previous = featurePreviews[(activeIndex + featurePreviews.length - 1) % featurePreviews.length];
@@ -67,7 +65,7 @@ function FeaturePreview() {
 
   return (
     <div>
-      <div className="preview-stack" id="feature-previews" aria-live="off">
+      <div className="preview-stack" aria-live="off">
         <div className="preview-peek preview-peek-previous" aria-hidden="true">{previous.label}</div>
         <div className="preview-peek preview-peek-next" aria-hidden="true">{next.label}</div>
         <div className="preview" data-accent={accent}>
@@ -77,8 +75,6 @@ function FeaturePreview() {
           {detail}
         </div>
       </div>
-      <button className="carousel-toggle" type="button" aria-controls="feature-previews"
-        onClick={() => setPaused(current => !current)}>{paused ? 'Resume previews' : 'Pause previews'}</button>
     </div>
   );
 }
