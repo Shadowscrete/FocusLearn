@@ -15,14 +15,22 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.Period;
 import java.time.ZoneId;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/auth")
 public class RegistrationController {
+    private static final Set<String> FREE_AVATARS = Set.of("Pebble", "Orbit", "Sprout", "Pixel", "Comet", "Nova");
+    private static final Pattern BIRTHDATE_FORMAT = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
+    private static final Pattern PASSWORD_COMPLEXITY =
+            Pattern.compile("(?=.*\\p{Lu})(?=.*\\p{Ll})(?=.*\\p{Nd})(?=.*[\\p{P}\\p{S}]).*", Pattern.DOTALL);
     private static final int ITERATIONS = 600_000;
     private static final String SESSION_USER = "focuslearnUserId";
     private static final String SESSION_ZONE = "focuslearnTimeZone";
@@ -39,27 +47,35 @@ public class RegistrationController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<Map<String, String>> register(@RequestBody Registration request) {
+    public ResponseEntity<Map<String, String>> register(@RequestBody Registration request, HttpServletRequest httpRequest) {
         String username = request.username() == null ? "" : request.username().strip();
         String email = request.email() == null ? "" : request.email().strip().toLowerCase(Locale.ROOT);
         String password = request.password();
         if (username.length() < 3 || username.length() > 50 || email.length() > 254
-                || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
-                || password == null || password.length() < 12 || password.length() > 128) {
+                || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
             return ResponseEntity.badRequest().body(Map.of("message",
-                    "Enter a username of 3–50 characters, a valid email, and a password of 12–128 characters."));
+                    "Enter a username of 3–50 characters and a valid email."));
+        }
+        if (password != null && password.length() > 128) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Your password is too long."));
+        }
+        if (password == null || password.length() < 8 || !PASSWORD_COMPLEXITY.matcher(password).matches()) {
+            return ResponseEntity.badRequest().body(Map.of("message",
+                    "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a symbol."));
         }
 
         User user = new User();
         user.setUsername(username);
         user.setEmail(email);
         user.setRole("STUDENT");
+        user.setOnboardingStage("setup");
         user.setPasswordHash(hash(password));
         try {
             users.saveAndFlush(user);
         } catch (DataIntegrityViolationException exception) {
             return ResponseEntity.status(409).body(Map.of("message", "That username or email is already in use."));
         }
+        startSession(user, timeZone(request.timeZone()), httpRequest);
         return ResponseEntity.status(201).body(Map.of("message", "Your account was created."));
     }
 
@@ -74,24 +90,72 @@ public class RegistrationController {
         if (!matches(password, user == null ? DUMMY_HASH : user.getPasswordHash()) || user == null) {
             return invalidLogin();
         }
-        ZoneId zone = timeZone(credentials.timeZone());
+        startSession(user, timeZone(credentials.timeZone()), request);
+        return ResponseEntity.ok(signedInUser(user));
+    }
+
+    private void startSession(User user, ZoneId zone, HttpServletRequest request) {
         if ("STUDENT".equals(user.getRole())) dashboards.recordLogin(user.getUserID(), zone);
         HttpSession previous = request.getSession(false);
         if (previous != null) previous.invalidate();
         HttpSession session = request.getSession();
         session.setAttribute(SESSION_USER, user.getUserID());
         session.setAttribute(SESSION_ZONE, zone.getId());
-        return ResponseEntity.ok(new SignedInUser(user.getUsername(), user.getRole()));
     }
 
     @GetMapping("/session")
     public ResponseEntity<SignedInUser> session(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
         if (session != null && session.getAttribute(SESSION_USER) instanceof Long id) {
-            return users.findById(id).map(user -> ResponseEntity.ok(new SignedInUser(user.getUsername(), user.getRole())))
+            return users.findById(id).map(user -> ResponseEntity.ok(signedInUser(user)))
                     .orElseGet(() -> ResponseEntity.status(401).build());
         }
         return ResponseEntity.status(401).build();
+    }
+
+    @PostMapping("/student-onboarding")
+    public ResponseEntity<?> studentOnboarding(@RequestBody Onboarding profile, HttpServletRequest request) {
+        User user = sessionUser(request);
+        if (user == null) return ResponseEntity.status(401).build();
+        if (!"STUDENT".equals(user.getRole())) return ResponseEntity.status(403).build();
+        if (!"setup".equals(user.getOnboardingStage())) return ResponseEntity.noContent().build();
+
+        LocalDate today = LocalDate.now(timeZone((String) request.getSession(false).getAttribute(SESSION_ZONE)));
+        LocalDate birthdate = parseBirthdate(profile.birthdate());
+        if (birthdate == null || birthdate.isAfter(today)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Enter a valid birthdate on or before today."));
+        }
+        if (profile.avatar() == null || !FREE_AVATARS.contains(profile.avatar())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Choose one of the free avatars."));
+        }
+        int age = Period.between(birthdate, today).getYears();
+        users.completeSetup(user.getUserID(), age, profile.avatar(), Boolean.TRUE.equals(profile.dyslexia()));
+        return ResponseEntity.noContent().build();
+    }
+
+    private LocalDate parseBirthdate(String value) {
+        if (value == null || !BIRTHDATE_FORMAT.matcher(value).matches() || value.startsWith("0000")) return null;
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeException exception) {
+            return null;
+        }
+    }
+
+    @PostMapping("/student-tour")
+    public ResponseEntity<Void> studentTour(HttpServletRequest request) {
+        User user = sessionUser(request);
+        if (user == null) return ResponseEntity.status(401).build();
+        if (!"STUDENT".equals(user.getRole())) return ResponseEntity.status(403).build();
+        if ("setup".equals(user.getOnboardingStage())) return ResponseEntity.status(409).build();
+        users.completeTour(user.getUserID());
+        return ResponseEntity.noContent().build();
+    }
+
+    private User sessionUser(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        return session != null && session.getAttribute(SESSION_USER) instanceof Long id
+                ? users.findById(id).orElse(null) : null;
     }
 
     @PostMapping("/logout")
@@ -110,6 +174,7 @@ public class RegistrationController {
         User user = users.findById(id).orElse(null);
         if (user == null) return ResponseEntity.status(401).build();
         if (!"STUDENT".equals(user.getRole())) return ResponseEntity.status(403).build();
+        if ("setup".equals(user.getOnboardingStage())) return ResponseEntity.status(409).build();
         return ResponseEntity.ok(dashboards.overview(user, timeZone((String) session.getAttribute(SESSION_ZONE))));
     }
 
@@ -141,7 +206,11 @@ public class RegistrationController {
         } catch (DataIntegrityViolationException exception) {
             return ResponseEntity.status(409).body(Map.of("message", "That username is already in use."));
         }
-        return ResponseEntity.ok(new SignedInUser(user.getUsername(), user.getRole()));
+        return ResponseEntity.ok(signedInUser(user));
+    }
+
+    private SignedInUser signedInUser(User user) {
+        return new SignedInUser(user.getUsername(), user.getRole(), user.getOnboardingStage());
     }
 
     private ResponseEntity<Map<String, String>> invalidLogin() {
@@ -181,7 +250,7 @@ public class RegistrationController {
         }
     }
 
-    public record Registration(String username, String email, String password) {
+    public record Registration(String username, String email, String password, String timeZone) {
         @Override
         public String toString() {
             return "Registration[redacted]";
@@ -194,6 +263,12 @@ public class RegistrationController {
             return "Credentials[redacted]";
         }
     }
-    public record SignedInUser(String username, String role) {}
+    public record SignedInUser(String username, String role, String onboardingStage) {}
+    public record Onboarding(String birthdate, String avatar, Boolean dyslexia) {
+        @Override
+        public String toString() {
+            return "Onboarding[redacted]";
+        }
+    }
     public record ProfileUpdate(String username) {}
 }

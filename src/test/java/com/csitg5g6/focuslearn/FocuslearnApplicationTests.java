@@ -32,32 +32,57 @@ class FocuslearnApplicationTests {
 	@Test
 	void registersAccountAndRejectsDuplicate() throws Exception {
 		String account = """
-				{"username":"demo-student","email":"demo@example.test","password":"demo study password"}
+				{"username":"demo-student","email":"demo@example.test","password":"Demo123!"}
 				""";
-		mvc.perform(post("/api/auth/register").contentType("application/json").content(account))
-				.andExpect(status().isCreated());
+		var registration = mvc.perform(post("/api/auth/register").contentType("application/json").content(account))
+				.andExpect(status().isCreated()).andReturn();
+		var newSession = (MockHttpSession) registration.getRequest().getSession(false);
+		mvc.perform(get("/api/auth/session").session(newSession))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.onboardingStage").value("setup"));
 		assertThat(users.findByEmail("demo@example.test").orElseThrow().getPasswordHash())
 				.startsWith("pbkdf2-sha256$600000$")
-				.doesNotContain("demo study password");
+				.doesNotContain("Demo123!");
 		mvc.perform(post("/api/auth/register").contentType("application/json").content(account))
 				.andExpect(status().isConflict());
 		mvc.perform(post("/api/auth/login").contentType("application/json")
-				.content(account.replace("demo study password", "incorrect password")))
+				.content(account.replace("Demo123!", "incorrect password")))
 				.andExpect(status().isUnauthorized());
 		var login = mvc.perform(post("/api/auth/login").contentType("application/json").content(account))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.username").value("demo-student"))
 				.andReturn();
 		var session = (MockHttpSession) login.getRequest().getSession(false);
-		mvc.perform(get("/api/auth/session").session(session)).andExpect(status().isOk());
+		mvc.perform(get("/api/auth/student-dashboard").session(session))
+				.andExpect(status().isConflict());
+		mvc.perform(post("/api/auth/student-onboarding").session(session).contentType("application/json")
+				.content("{\"avatar\":\"Pebble\",\"dyslexia\":true}"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(post("/api/auth/student-onboarding").session(session).contentType("application/json")
+				.content("{\"birthdate\":\"2010-02-29\",\"avatar\":\"Pebble\"}"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(post("/api/auth/student-onboarding").session(session).contentType("application/json")
+				.content("{\"birthdate\":\"9999-01-01\",\"avatar\":\"Pebble\"}"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(post("/api/auth/student-onboarding").session(session).contentType("application/json")
+				.content("{\"birthdate\":\"2008-02-29\",\"avatar\":\"Unknown\"}"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(post("/api/auth/student-onboarding").session(session).contentType("application/json")
+				.content("{\"birthdate\":\"2008-02-29\",\"avatar\":\"Pebble\",\"dyslexia\":true}"))
+				.andExpect(status().isNoContent());
 		mvc.perform(get("/api/auth/student-dashboard").session(session))
 				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.avatar").value("Pebble"))
+				.andExpect(jsonPath("$.dyslexia").value(true))
+				.andExpect(jsonPath("$.tourPending").value(true))
 				.andExpect(jsonPath("$.currentStreak").value(1))
 				.andExpect(jsonPath("$.longestStreak").value(1));
+		mvc.perform(post("/api/auth/student-tour").session(session)).andExpect(status().isNoContent());
 		var repeat = mvc.perform(post("/api/auth/login").contentType("application/json").content(account))
 				.andExpect(status().isOk()).andReturn();
 		var repeatSession = (MockHttpSession) repeat.getRequest().getSession(false);
 		mvc.perform(get("/api/auth/student-dashboard").session(repeatSession))
+				.andExpect(jsonPath("$.tourPending").value(false))
 				.andExpect(jsonPath("$.currentStreak").value(1));
 		String profile = """
 				{"username":"updated-student"}

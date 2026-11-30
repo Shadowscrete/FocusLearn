@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, BookOpen, CircleHelp, Flame, Focus, LayoutDashboard, Layers, Puzzle } from 'lucide-react';
 import StarterCourse, { courseProgressKey, recentStarterCourse } from './StarterCourse.jsx';
@@ -92,11 +92,15 @@ function SignUpForm() {
       const response = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       });
       const result = await response.json().catch(() => null);
+      if (response.ok) {
+        window.location.replace('/onboarding');
+        return;
+      }
       setMessage(result?.message || 'Could not create your account. Please try again.');
-      setStatus(response.ok ? 'success' : 'error');
+      setStatus('error');
     } catch {
       setMessage('Could not reach FocusLearn. Please try again.');
       setStatus('error');
@@ -105,24 +109,27 @@ function SignUpForm() {
 
   return (
     <>
-      {status !== 'success' && (
-        <form className="signup-form" onSubmit={submit}>
+      <form className="signup-form" onSubmit={submit}>
           <label htmlFor="signup-username">Username</label>
           <input id="signup-username" name="username" autoComplete="username" required minLength={3} maxLength={50} />
           <label htmlFor="signup-email">Email</label>
           <input id="signup-email" name="email" type="email" autoComplete="email" required maxLength={254} />
           <label htmlFor="signup-password">Password</label>
-          <p id="password-hint">Use 12 to 128 characters.</p>
           <input id="signup-password" name="password" type="password" autoComplete="new-password"
-            aria-describedby="password-hint" required minLength={12} maxLength={128} />
+            aria-describedby="password-hint" required minLength={8} maxLength={128}
+            pattern={String.raw`(?=.*\p{Lu})(?=.*\p{Ll})(?=.*\p{Nd})(?=.*[\p{P}\p{S}]).*`} />
+          <p id="password-hint">Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a symbol.</p>
           <button className="button" disabled={status === 'pending'}>
             {status === 'pending' ? 'Creating your account…' : 'Create my account'}
           </button>
-        </form>
-      )}
+      </form>
       <p role="status">{message}</p>
     </>
   );
+}
+
+function studentPath(session) {
+  return session.onboardingStage === 'setup' ? '/onboarding' : '/student';
 }
 
 function LoginForm() {
@@ -135,7 +142,7 @@ function LoginForm() {
     fetch('/api/auth/session', { signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(session => {
-        if (session?.role === 'STUDENT') window.location.replace('/student');
+        if (session?.role === 'STUDENT') window.location.replace(studentPath(session));
         else if (session) setUsername(session.username);
       })
       .catch(() => {});
@@ -158,7 +165,7 @@ function LoginForm() {
         body,
       });
       const result = await response.json();
-      if (response.ok && result.role === 'STUDENT') window.location.replace('/student');
+      if (response.ok && result.role === 'STUDENT') window.location.replace(studentPath(result));
       else if (response.ok) setUsername(result.username);
       else setMessage(result.message || 'Could not log in. Please try again.');
     } catch {
@@ -210,6 +217,34 @@ function avatarPath(name) {
   return `/avatars/${name.toLowerCase()}.svg`;
 }
 
+function AvatarPicker({ username, avatar, onChange }) {
+  const showInitial = username !== undefined;
+  return (
+    <fieldset className="avatar-picker">
+      <legend>{showInitial ? 'Choose an avatar' : 'Choose a free avatar'}</legend>
+      {showInitial && <p>Your choice is saved on this browser.</p>}
+      <div className="avatar-options">
+        {showInitial && (
+          <label className="avatar-option">
+            <input type="radio" name="profile-avatar" checked={!avatar} onChange={() => onChange('')} />
+            <span className="student-account-avatar" aria-hidden="true">{Array.from(username)[0]?.toUpperCase()}</span>
+            <span className="avatar-option-name">Initial</span>
+          </label>
+        )}
+        {avatarNames.map(option => (
+          <label className="avatar-option" key={option}>
+            <input type="radio" name="profile-avatar" checked={avatar === option}
+              required={!showInitial} onChange={() => onChange(option)} />
+            <img src={avatarPath(option)} alt="" width="44" height="44" />
+            <span className="avatar-option-name">{option}</span>
+          </label>
+        ))}
+      </div>
+      <p className="avatar-credit"><a href="https://www.dicebear.com/styles/bottts/">Bottts avatars by Pablo Stanley via DiceBear</a></p>
+    </fieldset>
+  );
+}
+
 function ProfileSettings({ username, avatar, onAvatarChange, onUsernameChange }) {
   return (
     <>
@@ -218,26 +253,7 @@ function ProfileSettings({ username, avatar, onAvatarChange, onUsernameChange })
         <input id="profile-username" autoComplete="username" required minLength={3} maxLength={50}
           value={username} onChange={event => onUsernameChange(event.target.value)} />
       </div>
-        <fieldset className="avatar-picker" aria-describedby="avatar-storage">
-          <legend>Choose an avatar</legend>
-          <p id="avatar-storage">Your choice is saved on this browser.</p>
-          <div className="avatar-options">
-            <label className="avatar-option">
-              <input type="radio" name="profile-avatar" checked={!avatar} onChange={() => onAvatarChange('')} />
-              <span className="student-account-avatar" aria-hidden="true">{Array.from(username)[0]?.toUpperCase()}</span>
-              <span className="avatar-option-name">Initial</span>
-            </label>
-            {avatarNames.map(option => (
-              <label className="avatar-option" key={option}>
-                <input type="radio" name="profile-avatar" checked={avatar === option}
-                  onChange={() => onAvatarChange(option)} />
-                <img src={avatarPath(option)} alt="" width="44" height="44" />
-                <span className="avatar-option-name">{option}</span>
-              </label>
-            ))}
-          </div>
-          <p className="avatar-credit"><a href="https://www.dicebear.com/styles/bottts/">Bottts avatars by Pablo Stanley via DiceBear</a></p>
-        </fieldset>
+      <AvatarPicker username={username} avatar={avatar} onChange={onAvatarChange} />
     </>
   );
 }
@@ -277,16 +293,151 @@ function PreferencesSettings({ preferences, onChange }) {
           onChange={event => onChange('dark', event.target.checked)} />
         <span className="preference-switch" aria-hidden="true" />
       </label>
-      <label className="preference-option">
-        <span>Dyslexia mode</span>
-        <input className="visually-hidden" type="checkbox" role="switch" checked={preferences.dyslexia}
-          onChange={event => onChange('dyslexia', event.target.checked)} />
-        <span className="preference-switch" aria-hidden="true" />
-      </label>
+      <DyslexiaSwitch enabled={preferences.dyslexia} onChange={enabled => onChange('dyslexia', enabled)} />
       <p>These preferences are saved in this browser.</p>
     </div>
   );
 }
+
+function DyslexiaSwitch({ enabled, onChange }) {
+  return (
+    <label className="preference-option">
+      <span>Dyslexia mode</span>
+      <input className="visually-hidden" type="checkbox" role="switch" checked={enabled}
+        onChange={event => onChange(event.target.checked)} />
+      <span className="preference-switch" aria-hidden="true" />
+    </label>
+  );
+}
+
+const onboardingSteps = ['What’s your birthdate?', 'Choose your avatar', 'Set your reading font'];
+
+function OnboardingPage() {
+  const [ready, setReady] = useState(false);
+  const [step, setStep] = useState(0);
+  const [birthdate, setBirthdate] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [dyslexia, setDyslexia] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const heading = useRef(null);
+  const today = new Date();
+  const latestBirthdate = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
+
+  useEffect(() => {
+    if (ready) heading.current.focus();
+  }, [ready, step]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/auth/session', { signal: controller.signal })
+      .then(response => {
+        if (response.status === 401) return null;
+        if (!response.ok) throw new Error('Session unavailable');
+        return response.json();
+      })
+      .then(session => {
+        if (session?.role !== 'STUDENT') window.location.replace('/auth?mode=login');
+        else if (session.onboardingStage !== 'setup') window.location.replace('/student');
+        else setReady(true);
+      })
+      .catch(error => {
+        if (error.name !== 'AbortError') setMessage('Could not load setup. Refresh the page to try again.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    setMessage('');
+    if (step < onboardingSteps.length - 1) {
+      setStep(step + 1);
+      return;
+    }
+    setPending(true);
+    try {
+      const response = await fetch('/api/auth/student-onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ birthdate, avatar, dyslexia }),
+      });
+      if (response.ok) {
+        window.location.replace('/student');
+        return;
+      }
+      if (response.status === 401 || response.status === 403) {
+        window.location.replace('/auth?mode=login');
+        return;
+      }
+      const result = await response.json().catch(() => null);
+      setMessage(result?.message || 'Could not save setup. Try again.');
+    } catch {
+      setMessage('Could not reach FocusLearn. Try again.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <main className="auth-page onboarding-page" data-reading-font={dyslexia ? 'dyslexia' : undefined}>
+      <section className="auth-panel" aria-labelledby="onboarding-heading">
+        <p className="brand">FocusLearn<span>.</span></p>
+        {ready && (
+          <progress className="onboarding-progress" aria-label="Onboarding progress"
+            aria-valuetext={`Step ${step + 1} of ${onboardingSteps.length}`}
+            value={step + 1} max={onboardingSteps.length} />
+        )}
+        <h1 id="onboarding-heading" tabIndex={-1} ref={heading}
+          aria-label={ready ? `Step ${step + 1} of ${onboardingSteps.length}. ${onboardingSteps[step]}` : undefined}>
+          {ready ? onboardingSteps[step] : 'Set up your profile'}
+        </h1>
+        {ready && (
+          <form onSubmit={submit}>
+            <fieldset className="onboarding-fields" disabled={pending}>
+              {step === 0 && (
+                <div className="signup-form">
+                  <label htmlFor="onboarding-birthdate">Birthdate (required)</label>
+                  <input id="onboarding-birthdate" name="birthdate" type="date" autoComplete="bday"
+                    min="0001-01-01" max={latestBirthdate} required value={birthdate}
+                    onChange={event => setBirthdate(event.target.value)} />
+                </div>
+              )}
+              {step === 1 && <AvatarPicker avatar={avatar} onChange={setAvatar} />}
+              {step === 2 && (
+                <>
+                  <DyslexiaSwitch enabled={dyslexia} onChange={setDyslexia} />
+                  <p>Try the OpenDyslexic font here. You can change it later in Settings.</p>
+                </>
+              )}
+              <div className="onboarding-actions">
+                {step > 0 && <button className="button outline" type="button" onClick={() => {
+                  setMessage('');
+                  setStep(step - 1);
+                }}>Back</button>}
+                <button className="button">
+                  {pending ? 'Saving…' : step === onboardingSteps.length - 1 ? 'Go to dashboard' : 'Continue'}
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+        <p role="status">{message || (!ready ? 'Loading your setup…' : '')}</p>
+      </section>
+    </main>
+  );
+}
+
+const tourSteps = [
+  { page: '', title: 'Your dashboard', description: 'See your study streak and pick up where you left off.' },
+  { page: 'course', title: 'Courses', description: 'Browse short lessons and turn on Focus Mode inside a lesson.' },
+  { page: 'flashcards', title: 'Flashcards', description: 'Review key ideas from the lessons you complete.' },
+  { page: 'quiz', title: 'Quiz', description: 'Check what you remember with questions from your lessons.' },
+  { page: 'daily-word', title: 'Daily Word', description: 'Use the clues to guess the daily word.' },
+];
 
 function StudentDashboard() {
   const [dashboard, setDashboard] = useState(null);
@@ -302,11 +453,65 @@ function StudentDashboard() {
   const [courseProgress, setCourseProgress] = useState({});
   const [initialCourseId, setInitialCourseId] = useState(null);
   const [focusMode, setFocusMode] = useState(false);
+  const [tourStep, setTourStep] = useState(null);
+  const [savingTour, setSavingTour] = useState(false);
+  const [tourMessage, setTourMessage] = useState('');
+  const tourDialog = useRef(null);
+  const tourHeading = useRef(null);
+  const tourSpotlight = useRef(null);
+  const tourPage = tourStep === null ? null : tourSteps[tourStep].page;
+
+  useEffect(() => {
+    if (tourStep === null) return;
+    const dialog = tourDialog.current;
+    if (!dialog.open) dialog.showModal();
+    const layout = dialog.closest('.student-layout');
+    const target = layout.querySelector('[data-tour-highlight]');
+    target?.scrollIntoView({ block: 'nearest' });
+    tourHeading.current.focus({ preventScroll: true });
+    if (!target) return;
+
+    const spotlight = tourSpotlight.current;
+    function updateSpotlight() {
+      const bounds = target.getBoundingClientRect();
+      const padding = 8;
+      const left = Math.max(0, bounds.left - padding);
+      const top = Math.max(0, bounds.top - padding);
+      const right = Math.min(document.documentElement.clientWidth, bounds.right + padding);
+      const bottom = Math.min(document.documentElement.clientHeight, bounds.bottom + padding);
+      if (right <= left || bottom <= top) {
+        spotlight.textContent = '';
+        return;
+      }
+      spotlight.textContent = `.student-tour::backdrop {
+        clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+          ${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px,
+          ${left}px ${bottom}px, ${left}px ${top}px, 0 0);
+      }`;
+    }
+
+    updateSpotlight();
+    const observer = new ResizeObserver(updateSpotlight);
+    observer.observe(layout);
+    observer.observe(target);
+    window.addEventListener('resize', updateSpotlight);
+    window.addEventListener('scroll', updateSpotlight, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateSpotlight);
+      window.removeEventListener('scroll', updateSpotlight, true);
+      spotlight.textContent = '';
+    };
+  }, [tourStep]);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/auth/student-dashboard', { signal: controller.signal })
       .then(response => {
+        if (response.status === 409) {
+          window.location.replace('/onboarding');
+          return null;
+        }
         if (response.status === 401 || response.status === 403) {
           window.location.replace('/auth?mode=login');
           return null;
@@ -317,9 +522,12 @@ function StudentDashboard() {
       .then(data => {
         if (!data) return;
         setDashboard(data);
+        setAvatar(data.avatar ?? '');
+        setPreferences({ ...defaultPreferences, dyslexia: data.dyslexia === true });
+        if (data.tourPending) setTourStep(0);
         try {
           const saved = window.localStorage.getItem(`focuslearn.avatar.${data.accountId}`);
-          if (avatarNames.includes(saved)) setAvatar(saved);
+          if (saved === '' || avatarNames.includes(saved)) setAvatar(saved);
           const stored = JSON.parse(window.localStorage.getItem(`focuslearn.preferences.${data.accountId}`));
           if (stored) setPreferences({ dark: stored.dark === true, dyslexia: stored.dyslexia === true });
           const progress = JSON.parse(window.localStorage.getItem(courseProgressKey(data.accountId)));
@@ -428,6 +636,29 @@ function StudentDashboard() {
     openStudyPage('');
   }
 
+  async function finishTour() {
+    setSavingTour(true);
+    setTourMessage('');
+    try {
+      if (dashboard.tourPending) {
+        const response = await fetch('/api/auth/student-tour', { method: 'POST' });
+        if (response.status === 401 || response.status === 403) {
+          window.location.replace('/auth?mode=login');
+          return;
+        }
+        if (!response.ok) throw new Error('Could not save tour status');
+        setDashboard(current => ({ ...current, tourPending: false }));
+      }
+      tourDialog.current.close();
+      setTourStep(null);
+      openStudyPage('');
+    } catch {
+      setTourMessage('Could not save your tour status. Try again.');
+    } finally {
+      setSavingTour(false);
+    }
+  }
+
   return (
     <div className="student-layout" data-theme={preferences.dark ? 'dark' : undefined}
       data-reading-font={preferences.dyslexia ? 'dyslexia' : undefined}
@@ -438,9 +669,18 @@ function StudentDashboard() {
         {dashboard && (
           <div className="student-header-actions">
           <button className="button outline daily-word-button" type="button"
+            data-tour-highlight={tourPage === 'daily-word' ? '' : undefined}
             aria-current={accountPanel === 'daily-word' ? 'page' : undefined}
             onClick={() => openStudyPage('daily-word')}>
             <Puzzle size={19} aria-hidden="true" /> Daily Word
+          </button>
+          <button className="button outline student-tour-button" type="button" aria-label="Open quick tour"
+            aria-haspopup="dialog" title="Quick tour" onClick={() => {
+              setTourMessage('');
+              openStudyPage('');
+              setTourStep(0);
+            }}>
+            <CircleHelp size={22} aria-hidden="true" />
           </button>
           <details className="student-account" onKeyDown={event => {
             if (event.key === 'Escape') {
@@ -480,9 +720,11 @@ function StudentDashboard() {
       <aside className="student-sidebar" hidden={focusMode}>
         <nav aria-label="Study tools">
           <button type="button" aria-current={accountPanel ? undefined : 'page'}
+            data-tour-highlight={tourPage === '' ? '' : undefined}
             onClick={() => openStudyPage('')}><LayoutDashboard size={19} aria-hidden="true" />Dashboard</button>
           {Object.entries(studyPages).map(([page, { label, icon: Icon }]) => (
             <button key={page} type="button" data-study-page={page} aria-current={accountPanel === page ? 'page' : undefined}
+              data-tour-highlight={tourPage === page ? '' : undefined}
               onClick={() => openStudyPage(page)}><Icon size={19} aria-hidden="true" />{label}</button>
           ))}
         </nav>
@@ -491,6 +733,32 @@ function StudentDashboard() {
         {!focusMode && <h1>{accountPanel === 'daily-word' ? 'Daily Word'
           : studyPages[accountPanel]?.label ?? (dashboard ? `Welcome, ${dashboard.username}` : 'Student dashboard')}</h1>}
         <p role="status">{message || (!dashboard ? 'Loading your dashboard…' : '')}</p>
+        {tourStep !== null && (
+          <dialog className="student-card student-tour" ref={tourDialog}
+            aria-labelledby="student-tour-title" aria-describedby="student-tour-description"
+            onCancel={event => {
+              event.preventDefault();
+              if (!savingTour) finishTour();
+            }}>
+            <p>Quick tour · {tourStep + 1} of {tourSteps.length}</p>
+            <style ref={tourSpotlight} />
+            <h2 id="student-tour-title" ref={tourHeading} tabIndex={-1}>{tourSteps[tourStep].title}</h2>
+            <p id="student-tour-description">{tourSteps[tourStep].description}</p>
+            <div className="tour-actions">
+              <button className="button outline" type="button" disabled={savingTour} onClick={finishTour}>Skip tour</button>
+              <button className="button" type="button" disabled={savingTour} onClick={() => {
+                if (tourStep === tourSteps.length - 1) {
+                  finishTour();
+                } else {
+                  const next = tourStep + 1;
+                  setTourStep(next);
+                  openStudyPage(tourSteps[next].page);
+                }
+              }}>{tourStep === tourSteps.length - 1 ? 'Finish tour' : 'Next'}</button>
+            </div>
+            {tourMessage && <p role="alert">{tourMessage}</p>}
+          </dialog>
+        )}
         {dashboard && accountPanel === 'course' && (
           <StarterCourse key={initialCourseId ?? 'catalog'} initialCourseId={initialCourseId}
             progress={courseProgress} onProgressChange={updateCourseProgress}
@@ -661,6 +929,8 @@ function App() {
 
 const pagePath = window.location.pathname.replace(/\/$/, '');
 if (pagePath === '/student') document.title = 'Student dashboard | FocusLearn';
+if (pagePath === '/onboarding') document.title = 'Set up your profile | FocusLearn';
 createRoot(document.getElementById('root')).render(
-  pagePath === '/auth' ? <AuthPage /> : pagePath === '/student' ? <StudentDashboard /> : <App />,
+  pagePath === '/auth' ? <AuthPage /> : pagePath === '/student' ? <StudentDashboard />
+    : pagePath === '/onboarding' ? <OnboardingPage /> : <App />,
 );

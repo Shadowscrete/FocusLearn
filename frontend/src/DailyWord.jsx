@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CircleHelp } from 'lucide-react';
 import { courses, viewedLessons } from './StarterCourse.jsx';
 import dictionaryUrl from '../node_modules/word-list/words.txt?url';
 
@@ -81,6 +82,71 @@ const feedbackLabels = {
 
 const feedbackSymbols = { exact: '✓', elsewhere: '↔', absent: '–' };
 
+function FeedbackKey() {
+  return (
+    <ul className="daily-word-legend" aria-label="Letter feedback key">
+      {Object.entries(feedbackLabels).map(([state, label]) => (
+        <li key={state}><span data-result={state} aria-hidden="true">{feedbackSymbols[state]}</span>{label}</li>
+      ))}
+    </ul>
+  );
+}
+
+function DailyWordTutorial() {
+  const dialog = useRef(null);
+  const title = useRef(null);
+  const done = useRef(null);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const example = 'plate';
+  const results = showFeedback ? letterFeedback(example, 'plant') : null;
+
+  return (
+    <div className="daily-word-help">
+      <button className="button outline" type="button" aria-haspopup="dialog" onClick={() => {
+        setShowFeedback(false);
+        dialog.current.showModal();
+        title.current.focus();
+      }}>
+        <CircleHelp size={19} aria-hidden="true" /> How to play
+      </button>
+      <dialog className="student-card daily-word-tutorial" aria-labelledby="daily-word-tutorial-title" ref={dialog}>
+        <h2 id="daily-word-tutorial-title" ref={title} tabIndex={-1}>How to play Daily Word</h2>
+        <ol className="daily-word-instructions">
+          <li>Open a lesson to unlock a puzzle based on what you studied.</li>
+          <li>Read the clue, enter a word with the shown number of letters, and select <strong>Check guess</strong>.</li>
+          <li>Use the letter feedback to narrow down the answer. You have {maxGuesses} guesses.</li>
+        </ol>
+        <FeedbackKey />
+        <h3>Try an example</h3>
+        <p>Clue for this example: Something that grows in soil.</p>
+        <div className="daily-word-row daily-word-example" style={{ '--word-length': example.length }} aria-hidden="true">
+          {[...example].map((letter, index) => {
+            const result = results?.[index];
+            return (
+              <span className="daily-word-tile" data-result={result} key={index}>
+                {letter.toUpperCase()}
+                {result && <small>{feedbackSymbols[result]}</small>}
+              </span>
+            );
+          })}
+        </div>
+        <p role="status">{showFeedback
+          ? 'P, L, and A are in the right spots. T belongs in a different spot. E is not in the answer.'
+          : 'Example guess: PLATE'}</p>
+        <div className="daily-word-tutorial-actions">
+          {!showFeedback && <button className="button outline" type="button" onClick={() => {
+            setShowFeedback(true);
+            done.current.focus();
+          }}>
+            Check example
+          </button>}
+          <button className="button" type="button" ref={done} onClick={() => dialog.current.close()}>Done</button>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
 function DailyPuzzle({ accountId, day, puzzle }) {
   const storageKey = `focuslearn.daily-word.${accountId}`;
   const [game, setGame] = useState(() => {
@@ -161,11 +227,7 @@ function DailyPuzzle({ accountId, day, puzzle }) {
       <h2 id="daily-word-clue">Clue</h2>
       <p>{clue}</p>
       <p><strong>{word.length} letters</strong> · {game.guesses.length} of {maxGuesses} guesses used</p>
-      <ul className="daily-word-legend" aria-label="Letter feedback key">
-        {Object.entries(feedbackLabels).map(([state, label]) => (
-          <li key={state}><span data-result={state} aria-hidden="true">{feedbackSymbols[state]}</span>{label}</li>
-        ))}
-      </ul>
+      <FeedbackKey />
       <ol className="daily-word-board" aria-label="Guess board" style={{ '--word-length': word.length }}>
         {Array.from({ length: maxGuesses }, (_, row) => {
           const entry = game.guesses[row];
@@ -221,17 +283,18 @@ export default function DailyWord({ accountId, progress, onOpenCourses }) {
   }, []);
 
   const pool = dailyWords(progress);
-  if (!pool.length) {
-    return (
-      <section className="student-card daily-word-card">
-        <h2>View a lesson to unlock Daily Word</h2>
-        <p>Today’s puzzle will use a word from a lesson you’ve opened.</p>
-        <button className="button" type="button" onClick={onOpenCourses}>Browse courses</button>
-      </section>
-    );
-  }
-
   const offset = [...accountId].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0, 0);
-  const puzzle = pool[(day + offset) % pool.length];
-  return <DailyPuzzle key={day} accountId={accountId} day={day} puzzle={puzzle} />;
+  const puzzle = pool.length ? pool[(day + offset) % pool.length] : null;
+  return (
+    <>
+      <DailyWordTutorial />
+      {puzzle ? <DailyPuzzle key={day} accountId={accountId} day={day} puzzle={puzzle} /> : (
+        <section className="student-card daily-word-card">
+          <h2>View a lesson to unlock Daily Word</h2>
+          <p>Today’s puzzle will use a word from a lesson you’ve opened.</p>
+          <button className="button" type="button" onClick={onOpenCourses}>Browse courses</button>
+        </section>
+      )}
+    </>
+  );
 }

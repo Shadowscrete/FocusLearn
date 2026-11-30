@@ -45,7 +45,8 @@ public class StudentDashboardService {
         int current = streak != null && streak.getLastActiveDate() != null
                 && !streak.getLastActiveDate().isBefore(yesterday) ? count(streak.getCurrentStreak()) : 0;
         return new Dashboard(user.getUserID().toString(), user.getUsername(), current,
-                streak == null ? 0 : count(streak.getLongestStreak()), recentCourse(id));
+                streak == null ? 0 : count(streak.getLongestStreak()), recentCourse(id),
+                user.getAvatar(), user.getDyslexia(), "tour".equals(user.getOnboardingStage()));
     }
 
     private UserStreak findStreak(Long userId) {
@@ -78,6 +79,7 @@ public class StudentDashboardService {
         return value == null ? 0 : value;
     }
 
-    public record Dashboard(String accountId, String username, int currentStreak, int longestStreak, RecentCourse recentCourse) {}
+    public record Dashboard(String accountId, String username, int currentStreak, int longestStreak,
+                            RecentCourse recentCourse, String avatar, Boolean dyslexia, boolean tourPending) {}
     public record RecentCourse(String title, long completedPages, long totalPages) {}
 }
