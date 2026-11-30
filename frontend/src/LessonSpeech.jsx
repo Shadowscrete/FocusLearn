@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-export default function LessonSpeech({ paragraphs, rate, onRateChange }) {
+export function splitSentences(paragraph) {
+  return typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('en', { granularity: 'sentence' }).segment(paragraph), item => item.segment)
+    : [paragraph];
+}
+
+export default function LessonSpeech({ paragraphs, rate, onRateChange, onSentenceChange }) {
   const speech = window.speechSynthesis;
   const supported = Boolean(speech && window.SpeechSynthesisUtterance);
   const [playback, setPlayback] = useState('idle');
@@ -12,36 +18,40 @@ export default function LessonSpeech({ paragraphs, rate, onRateChange }) {
       activeUtterance.current = null;
       speech.cancel();
     }
-  }, [speech]);
+    onSentenceChange(null, null);
+  }, [speech, onSentenceChange]);
 
   function start() {
     const voices = speech.getVoices().filter(voice => voice.localService && /^en(?:[-_]|$)/i.test(voice.lang));
     const voice = voices.find(voice => voice.default) ?? voices[0];
     if (!voice) {
+      onSentenceChange(null, null);
       setMessage('No local English read-aloud voice is available on this device.');
       return;
     }
 
-    const segmenter = typeof Intl.Segmenter === 'function'
-      ? new Intl.Segmenter('en', { granularity: 'sentence' }) : null;
-    const sentences = segmenter ? paragraphs.flatMap(paragraph =>
-      Array.from(segmenter.segment(paragraph), item => item.segment),
-    ) : paragraphs;
+    const sentences = paragraphs.flatMap((paragraph, paragraphIndex) =>
+      splitSentences(paragraph).map((text, sentenceIndex) => ({ text, paragraphIndex, sentenceIndex })));
     setMessage('');
     setPlayback('playing');
 
     function finish(message) {
       activeUtterance.current = null;
+      onSentenceChange(null, null);
       setPlayback('idle');
       setMessage(message);
     }
 
     function readSentence(index) {
-      const utterance = new window.SpeechSynthesisUtterance(sentences[index]);
+      const { text, paragraphIndex, sentenceIndex } = sentences[index];
+      const utterance = new window.SpeechSynthesisUtterance(text);
       utterance.voice = voice;
       utterance.lang = voice.lang;
       utterance.rate = Number(rate);
       activeUtterance.current = utterance;
+      utterance.onstart = () => {
+        if (activeUtterance.current === utterance) onSentenceChange(paragraphIndex, sentenceIndex);
+      };
       utterance.onend = () => {
         if (activeUtterance.current !== utterance) return;
         if (index + 1 < sentences.length) readSentence(index + 1);
@@ -70,6 +80,7 @@ export default function LessonSpeech({ paragraphs, rate, onRateChange }) {
   function stop() {
     activeUtterance.current = null;
     speech.cancel();
+    onSentenceChange(null, null);
     setPlayback('idle');
     setMessage('Reading stopped.');
   }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-import LessonSpeech from './LessonSpeech.jsx';
+import LessonSpeech, { splitSentences } from './LessonSpeech.jsx';
 
 export const courses = [
   {
@@ -65,16 +65,31 @@ export function recentStarterCourse(progress) {
 }
 
 export default function StarterCourse({
-  progress, onProgressChange, initialCourseId = null, focusMode, onToggleFocus, onTakeBreak,
+  progress, onProgressChange, initialCourseId = null, focusMode, onTakeBreak, onLessonComplete,
+  completion, onOpenReview,
 }) {
   const [selected, setSelected] = useState(initialCourseId);
   const [readingRate, setReadingRate] = useState('1');
+  const [activeSentence, setActiveSentence] = useState(null);
   const heading = useRef(null);
   const course = courses.find(item => item.id === selected);
   const record = progress.courses?.[selected];
   const index = record?.index ?? 0;
   const [title, explanation, practice, example] = course?.lessons[index] ?? [];
   const completed = record?.completed ?? [];
+  const feedback = completion?.courseId === selected && completion.index === index ? completion : null;
+  const lessonKey = `${selected}-${index}`;
+  const onSentenceChange = React.useCallback((paragraphIndex, sentenceIndex) => {
+    setActiveSentence(sentenceIndex === null ? null : { lessonKey, paragraphIndex, sentenceIndex });
+  }, [lessonKey]);
+
+  function renderSentences(paragraph, paragraphIndex) {
+    return splitSentences(paragraph).map((sentence, sentenceIndex) => (
+      <span key={sentenceIndex} className={activeSentence?.lessonKey === lessonKey &&
+        activeSentence.paragraphIndex === paragraphIndex && activeSentence.sentenceIndex === sentenceIndex
+        ? 'lesson-sentence-active' : undefined}>{sentence}</span>
+    ));
+  }
 
   useEffect(() => { heading.current?.focus(); }, [selected, index]);
 
@@ -87,9 +102,10 @@ export default function StarterCourse({
   }
 
   if (!course) {
+    const CatalogTitle = focusMode ? 'h1' : 'h2';
     return (
       <section className="course-catalog" aria-labelledby="course-catalog-title">
-        <h2 id="course-catalog-title" ref={heading} tabIndex={-1}>Choose a course</h2>
+        <CatalogTitle id="course-catalog-title" ref={heading} tabIndex={-1}>Choose a course</CatalogTitle>
         <div className="course-catalog-grid">
           {courses.map(item => {
             const saved = progress.courses?.[item.id];
@@ -124,36 +140,49 @@ export default function StarterCourse({
     <section className="student-card course-reader" aria-labelledby="starter-course-title">
       <div className="course-reader-tools">
         {!focusMode && <button className="button outline" type="button" onClick={() => setSelected(null)}>All courses</button>}
-        <button className="button outline" type="button" onClick={onToggleFocus}>
-          {focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
-        </button>
+        <LessonSpeech key={lessonKey} rate={readingRate} onRateChange={setReadingRate}
+          onSentenceChange={onSentenceChange}
+          paragraphs={[title, explanation, 'Worked example.', example, 'Try it.', practice]} />
       </div>
       <CourseTitle id="starter-course-title">{course.title}</CourseTitle>
       <p>Lesson {index + 1} of {course.lessons.length} · {completed.length} complete</p>
       <LessonTitle ref={heading} tabIndex={-1}>{title}</LessonTitle>
-      <LessonSpeech key={`${selected}-${index}`}
-        rate={readingRate} onRateChange={setReadingRate}
-        paragraphs={[title, explanation, `Worked example. ${example}`, `Try it. ${practice}`]} />
-      <p>{explanation}</p>
+      <p className="lesson-completion" role="status">{feedback?.message}</p>
+      {feedback?.courseComplete && (
+        <section className="student-card course-completion" aria-labelledby="course-completion-title">
+          <h3 id="course-completion-title">Course complete!</h3>
+          <div className="review-controls">
+            <button className="button" type="button" onClick={() => onOpenReview('quiz', selected)}>Try the quiz</button>
+            <button className="button outline" type="button" onClick={() => onOpenReview('flashcards', selected)}>
+              Review flashcards
+            </button>
+          </div>
+        </section>
+      )}
+      <p>{renderSentences(explanation, 1)}</p>
       <section className="lesson-example" aria-labelledby="lesson-example">
         <h4 id="lesson-example">Worked example</h4>
-        <p>{example}</p>
+        <p>{renderSentences(example, 3)}</p>
       </section>
-      <p><strong>Try it</strong> {practice}</p>
+      <p><strong>Try it</strong> {renderSentences(practice, 5)}</p>
       <nav aria-label="Lesson navigation" className="course-reader-navigation">
         <button className="button outline" type="button" disabled={index === 0}
           onClick={() => saveCourse(selected, index - 1, completed)}>Previous lesson</button>
         <button className="button" type="button" disabled={completed.length === course.lessons.length && index === course.lessons.length - 1}
           onClick={() => {
             const nextCompleted = [...new Set([...completed, index])];
-            saveCourse(selected, Math.min(index + 1, course.lessons.length - 1), nextCompleted);
+            const nextIndex = Math.min(index + 1, course.lessons.length - 1);
+            saveCourse(selected, nextIndex, nextCompleted);
+            if (!completed.includes(index)) {
+              onLessonComplete(selected, nextCompleted.length === course.lessons.length, nextIndex);
+            }
           }}>
           {index < course.lessons.length - 1
             ? (completed.includes(index) ? 'Next lesson' : 'Complete and continue')
             : (completed.includes(index) ? 'Course complete' : 'Complete lesson')}
         </button>
       </nav>
-      <button className="button outline course-break" type="button" onClick={onTakeBreak}>Save and take a break</button>
+      <button className="button outline course-break" type="button" onClick={() => onTakeBreak(selected)}>Save and take a break</button>
       <p className="course-source">
         Based on <a href={`https://openstax.org/books/introduction-computer-science/pages/${course.chapter}-introduction`}>
           Introduction to Computer Science, Chapter {course.chapter}

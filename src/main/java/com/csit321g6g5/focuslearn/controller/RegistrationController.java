@@ -95,7 +95,6 @@ public class RegistrationController {
     }
 
     private void startSession(User user, ZoneId zone, HttpServletRequest request) {
-        if ("STUDENT".equals(user.getRole())) dashboards.recordLogin(user.getUserID(), zone);
         HttpSession previous = request.getSession(false);
         if (previous != null) previous.invalidate();
         HttpSession session = request.getSession();
@@ -163,6 +162,17 @@ public class RegistrationController {
         HttpSession session = request.getSession(false);
         if (session != null) session.invalidate();
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/student-activity")
+    public ResponseEntity<?> studentActivity(HttpServletRequest request) {
+        User user = sessionUser(request);
+        if (user == null) return ResponseEntity.status(401).build();
+        if (!"STUDENT".equals(user.getRole())) return ResponseEntity.status(403).build();
+        ZoneId zone = timeZone((String) request.getSession(false).getAttribute(SESSION_ZONE));
+        dashboards.recordActivity(user.getUserID(), zone);
+        var dashboard = dashboards.overview(user, zone);
+        return ResponseEntity.ok(Map.of("currentStreak", dashboard.currentStreak(), "longestStreak", dashboard.longestStreak()));
     }
 
     @GetMapping("/student-dashboard")

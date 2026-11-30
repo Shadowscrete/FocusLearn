@@ -75,6 +75,15 @@ class FocuslearnApplicationTests {
 				.andExpect(jsonPath("$.avatar").value("Pebble"))
 				.andExpect(jsonPath("$.dyslexia").value(true))
 				.andExpect(jsonPath("$.tourPending").value(true))
+				.andExpect(jsonPath("$.currentStreak").value(0))
+				.andExpect(jsonPath("$.longestStreak").value(0));
+		mvc.perform(post("/api/auth/student-activity")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/auth/student-activity").session(session))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.currentStreak").value(1))
+				.andExpect(jsonPath("$.longestStreak").value(1));
+		mvc.perform(post("/api/auth/student-activity").session(session))
+				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.currentStreak").value(1))
 				.andExpect(jsonPath("$.longestStreak").value(1));
 		mvc.perform(post("/api/auth/student-tour").session(session)).andExpect(status().isNoContent());

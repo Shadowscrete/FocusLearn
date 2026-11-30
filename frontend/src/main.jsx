@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, BookOpen, CircleHelp, Flame, Focus, LayoutDashboard, Layers, Puzzle } from 'lucide-react';
-import StarterCourse, { courseProgressKey, recentStarterCourse } from './StarterCourse.jsx';
+import StarterCourse, { courses, courseProgressKey, recentStarterCourse, viewedLessons } from './StarterCourse.jsx';
 import StudyReview from './StudyReview.jsx';
 import DailyWord from './DailyWord.jsx';
 import '@fontsource-variable/fredoka';
@@ -439,6 +439,46 @@ const tourSteps = [
   { page: 'daily-word', title: 'Daily Word', description: 'Use the clues to guess the daily word.' },
 ];
 
+const focusPages = ['course', 'flashcards', 'quiz'];
+
+function formatTimer(seconds) {
+  return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':');
+}
+
+function useClock(running, deadline) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => {
+      const tick = Date.now();
+      setNow(tick);
+      if (deadline && tick >= deadline) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [running, deadline]);
+  return now;
+}
+
+function FocusTimer({ startedAt }) {
+  const now = useClock(true);
+  return <p className="focus-timer">Focused for {formatTimer(Math.max(0, Math.floor((now - startedAt) / 1000)))}</p>;
+}
+
+function BreakCountdown({ deadline, onOpen, onExpire }) {
+  const now = useClock(true, deadline);
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  useEffect(() => {
+    if (seconds === 0) onExpire();
+  }, [seconds, onExpire]);
+
+  return (
+    <button className="button outline break-countdown" type="button" onClick={onOpen}>
+      Break <span role="timer">{formatTimer(seconds)}</span>
+    </button>
+  );
+}
+
 function StudentDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [message, setMessage] = useState('');
@@ -452,7 +492,16 @@ function StudentDashboard() {
   const [settingsMessage, setSettingsMessage] = useState('');
   const [courseProgress, setCourseProgress] = useState({});
   const [initialCourseId, setInitialCourseId] = useState(null);
-  const [focusMode, setFocusMode] = useState(false);
+  const [courseLaunch, setCourseLaunch] = useState(0);
+  const [focusStartedAt, setFocusStartedAt] = useState(null);
+  const [longestFocus, setLongestFocus] = useState(0);
+  const focusMode = focusStartedAt !== null;
+  const [breakSession, setBreakSession] = useState(null);
+  const startBreakDialog = useRef(null);
+  const breakDialog = useRef(null);
+  const stopBreakDialog = useRef(null);
+  const [completion, setCompletion] = useState(null);
+  const completionSequence = useRef(0);
   const [tourStep, setTourStep] = useState(null);
   const [savingTour, setSavingTour] = useState(false);
   const [tourMessage, setTourMessage] = useState('');
@@ -524,7 +573,7 @@ function StudentDashboard() {
         setDashboard(data);
         setAvatar(data.avatar ?? '');
         setPreferences({ ...defaultPreferences, dyslexia: data.dyslexia === true });
-        if (data.tourPending) setTourStep(0);
+        let restoredBreak = null;
         try {
           const saved = window.localStorage.getItem(`focuslearn.avatar.${data.accountId}`);
           if (saved === '' || avatarNames.includes(saved)) setAvatar(saved);
@@ -532,9 +581,19 @@ function StudentDashboard() {
           if (stored) setPreferences({ dark: stored.dark === true, dyslexia: stored.dyslexia === true });
           const progress = JSON.parse(window.localStorage.getItem(courseProgressKey(data.accountId)));
           if (progress) setCourseProgress(progress);
+          const savedFocus = Number(window.localStorage.getItem(`focuslearn.longest-focus.${data.accountId}`));
+          if (Number.isSafeInteger(savedFocus) && savedFocus > 0) setLongestFocus(savedFocus);
+          const savedBreak = JSON.parse(window.localStorage.getItem(`focuslearn.break.${data.accountId}`));
+          const savedCourse = courses.find(item => item.id === savedBreak?.courseId);
+          if (savedCourse && Number.isFinite(savedBreak.endAt) && Number.isInteger(savedBreak.index)
+              && savedCourse.lessons[savedBreak.index]) {
+            restoredBreak = savedBreak;
+            setBreakSession(savedBreak);
+          }
         } catch {
           setMessage('Could not load your saved settings in this browser.');
         }
+        if (data.tourPending && !restoredBreak) setTourStep(0);
       })
       .catch(error => {
         if (error.name !== 'AbortError') setMessage('Could not load your dashboard. Refresh the page to try again.');
@@ -623,17 +682,118 @@ function StudentDashboard() {
   }
 
   const course = recentStarterCourse(courseProgress) ?? dashboard?.recentCourse;
+  const recentCourse = courses.find(item => item.id === course?.id);
+  const recentRecord = courseProgress.courses?.[recentCourse?.id];
+  const nextIncomplete = recentCourse?.lessons.findIndex((_, index) => !recentRecord?.completed?.includes(index));
+  const nextIndex = nextIncomplete === -1 ? recentRecord?.index ?? 0 : nextIncomplete;
+  const nextLesson = recentCourse?.lessons[nextIndex];
+  const nextMinutes = nextLesson ? Math.max(1, Math.ceil(nextLesson.slice(1).join(' ').trim().split(/\s+/).length / 200)) : null;
+  const breakKey = dashboard ? `focuslearn.break.${dashboard.accountId}` : null;
+  const focusKey = dashboard ? `focuslearn.longest-focus.${dashboard.accountId}` : null;
+  const saveFocusSession = React.useCallback(() => {
+    if (focusStartedAt === null || !focusKey) return;
+    const elapsed = Math.max(0, Math.floor((Date.now() - focusStartedAt) / 1000));
+    let longest = elapsed;
+    try {
+      const saved = Number(window.localStorage.getItem(focusKey));
+      if (Number.isSafeInteger(saved) && saved > longest) longest = saved;
+      if (longest > 0 && longest !== saved) window.localStorage.setItem(focusKey, String(longest));
+    } catch {
+      // Keep the record for this visit if browser storage is unavailable.
+    }
+    setLongestFocus(current => Math.max(current, longest));
+  }, [focusKey, focusStartedAt]);
 
-  function openStudyPage(page, courseId = null) {
-    setFocusMode(false);
+  useEffect(() => {
+    if (!focusMode) return;
+    window.addEventListener('pagehide', saveFocusSession);
+    return () => window.removeEventListener('pagehide', saveFocusSession);
+  }, [focusMode, saveFocusSession]);
+  const clearSavedBreak = React.useCallback(() => {
+    try {
+      window.localStorage.removeItem(breakKey);
+    } catch {
+      setMessage('Could not clear the saved break in this browser.');
+    }
+  }, [breakKey]);
+
+  function openStudyPage(page, courseId = null, lessonIndex = null) {
+    if (!focusPages.includes(page)) endFocus();
+    if (page === 'course' && lessonIndex !== null) {
+      const record = courseProgress.courses?.[courseId];
+      updateCourseProgress({
+        recent: courseId,
+        courses: { ...courseProgress.courses, [courseId]: {
+          index: lessonIndex, completed: record?.completed ?? [],
+          viewed: [...new Set([...viewedLessons(record), lessonIndex])],
+        } },
+      });
+      setCourseLaunch(current => current + 1);
+    }
+    completionSequence.current += 1;
+    setCompletion(null);
     setInitialCourseId(courseId);
     setAccountPanel(page);
     document.getElementById('student-main').focus();
   }
 
-  function takeBreak() {
+  function endFocus() {
+    saveFocusSession();
+    setFocusStartedAt(null);
+  }
+
+  function toggleFocus() {
+    if (focusMode) endFocus();
+    else setFocusStartedAt(Date.now());
+  }
+
+  function takeBreak(courseId) {
+    if (breakSession?.endAt) {
+      stopBreakDialog.current.showModal();
+      return;
+    }
+    setBreakSession({ courseId, index: courseProgress.courses?.[courseId]?.index ?? 0, endAt: null });
+    startBreakDialog.current.showModal();
+  }
+
+  function returnFromBreak(expired = false) {
+    if (stopBreakDialog.current.open) stopBreakDialog.current.close();
+    clearSavedBreak();
+    setBreakSession(null);
+    openStudyPage('course', breakSession.courseId, breakSession.index);
+    if (expired) breakDialog.current.showModal();
+  }
+
+  function startBreak(minutes) {
+    const next = { ...breakSession, endAt: Date.now() + minutes * 60_000 };
     updateCourseProgress(courseProgress);
-    openStudyPage('');
+    setBreakSession(next);
+    endFocus();
+    startBreakDialog.current.close();
+    try {
+      window.localStorage.setItem(breakKey, JSON.stringify(next));
+    } catch {
+      setMessage('The timer is running, but this browser could not save your break.');
+    }
+  }
+
+  async function completeLesson(courseId, courseComplete, index) {
+    const sequence = ++completionSequence.current;
+    const lesson = { courseId, courseComplete, index };
+    setCompletion({ ...lesson, message: 'Lesson complete!' });
+    try {
+      const response = await fetch('/api/auth/student-activity', { method: 'POST' });
+      if (!response.ok) throw new Error('Could not update streak');
+      const { currentStreak, longestStreak } = await response.json();
+      setDashboard(current => ({ ...current, currentStreak, longestStreak }));
+      if (sequence === completionSequence.current) setCompletion({
+        ...lesson, message: `Lesson complete! Streak: ${currentStreak} ${currentStreak === 1 ? 'day' : 'days'}.`,
+      });
+    } catch {
+      if (sequence === completionSequence.current) setCompletion({
+        ...lesson, message: 'Lesson complete! Could not update your streak.',
+      });
+    }
   }
 
   async function finishTour() {
@@ -664,16 +824,32 @@ function StudentDashboard() {
       data-reading-font={preferences.dyslexia ? 'dyslexia' : undefined}
       data-focus-mode={focusMode ? 'on' : undefined}>
       <a className="skip" href="#student-main">Skip to content</a>
-      <header className="student-header" hidden={focusMode}>
-        <a className="brand" href="/">FocusLearn<span>.</span></a>
+      <header className="student-header">
+        {!focusMode && <a className="brand" href="/">FocusLearn<span>.</span></a>}
         {dashboard && (
           <div className="student-header-actions">
-          <button className="button outline daily-word-button" type="button"
-            data-tour-highlight={tourPage === 'daily-word' ? '' : undefined}
-            aria-current={accountPanel === 'daily-word' ? 'page' : undefined}
-            onClick={() => openStudyPage('daily-word')}>
-            <Puzzle size={19} aria-hidden="true" /> Daily Word
-          </button>
+          {breakSession?.endAt && (
+            <BreakCountdown deadline={breakSession.endAt} onOpen={() => stopBreakDialog.current.showModal()}
+              onExpire={() => returnFromBreak(true)} />
+          )}
+          {!focusMode && (
+            <button className="button outline daily-word-button" type="button"
+              data-tour-highlight={tourPage === 'daily-word' ? '' : undefined}
+              aria-current={accountPanel === 'daily-word' ? 'page' : undefined}
+              onClick={() => openStudyPage('daily-word')}>
+              <Puzzle size={19} aria-hidden="true" /> Daily Word
+            </button>
+          )}
+          {focusPages.includes(accountPanel) && (
+            <div className="focus-controls">
+              <button className={`button focus-toggle${focusMode ? ' outline' : ''}`} type="button" onClick={toggleFocus}>
+                <Focus size={20} aria-hidden="true" />
+                {focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+              </button>
+              {focusMode && <FocusTimer startedAt={focusStartedAt} />}
+            </div>
+          )}
+          {!focusMode && <>
           <button className="button outline student-tour-button" type="button" aria-label="Open quick tour"
             aria-haspopup="dialog" title="Quick tour" onClick={() => {
               setTourMessage('');
@@ -714,6 +890,7 @@ function StudentDashboard() {
               </button>
             </div>
           </details>
+          </>}
           </div>
         )}
       </header>
@@ -730,7 +907,7 @@ function StudentDashboard() {
         </nav>
       </aside>
       <main id="student-main" className="student-main" tabIndex={-1}>
-        {!focusMode && <h1>{accountPanel === 'daily-word' ? 'Daily Word'
+        {(!focusMode || accountPanel !== 'course') && <h1>{accountPanel === 'daily-word' ? 'Daily Word'
           : studyPages[accountPanel]?.label ?? (dashboard ? `Welcome, ${dashboard.username}` : 'Student dashboard')}</h1>}
         <p role="status">{message || (!dashboard ? 'Loading your dashboard…' : '')}</p>
         {tourStep !== null && (
@@ -759,14 +936,48 @@ function StudentDashboard() {
             {tourMessage && <p role="alert">{tourMessage}</p>}
           </dialog>
         )}
+        <span className="visually-hidden" role="status">{breakSession?.endAt ? 'Your break timer is running.' : ''}</span>
+        <dialog className="student-card study-break-dialog" ref={startBreakDialog}
+          aria-labelledby="start-break-title" aria-describedby="start-break-description">
+          <h2 id="start-break-title">Take a break</h2>
+          <p id="start-break-description">How much time would you like?</p>
+          <form className="review-controls" method="dialog">
+            {[5, 10].map(minutes => (
+              <button className="button" type="button" key={minutes} onClick={() => startBreak(minutes)}>
+                {minutes} minutes
+              </button>
+            ))}
+            <button className="button outline" type="submit">Cancel</button>
+          </form>
+        </dialog>
+        <dialog className="student-card study-break-dialog" ref={stopBreakDialog}
+          aria-labelledby="stop-break-title" aria-describedby="stop-break-description">
+          <h2 id="stop-break-title">Stop your break?</h2>
+          <p id="stop-break-description">You can return to your saved lesson now or let the timer finish.</p>
+          <form className="review-controls" method="dialog">
+            <button className="button outline" type="submit">Keep taking a break</button>
+            <button className="button" type="button" onClick={() => returnFromBreak()}>Stop and continue</button>
+          </form>
+        </dialog>
+        <dialog className="student-card study-break-dialog" ref={breakDialog}
+          aria-labelledby="break-finished-title" aria-describedby="break-finished-description">
+          <h2 id="break-finished-title">Break’s over</h2>
+          <p id="break-finished-description">Your saved lesson is ready to continue.</p>
+          <form method="dialog">
+            <button className="button" type="submit">Continue lesson</button>
+          </form>
+        </dialog>
         {dashboard && accountPanel === 'course' && (
-          <StarterCourse key={initialCourseId ?? 'catalog'} initialCourseId={initialCourseId}
+          <StarterCourse key={`${initialCourseId ?? 'catalog'}-${courseLaunch}`} initialCourseId={initialCourseId}
             progress={courseProgress} onProgressChange={updateCourseProgress}
-            focusMode={focusMode} onToggleFocus={() => setFocusMode(current => !current)} onTakeBreak={takeBreak} />
+            focusMode={focusMode} onTakeBreak={takeBreak} onLessonComplete={completeLesson}
+            completion={completion} onOpenReview={openStudyPage} />
         )}
         {dashboard && (accountPanel === 'flashcards' || accountPanel === 'quiz') && (
           <StudyReview key={accountPanel} progress={courseProgress} mode={accountPanel}
-            onOpenCourses={() => openStudyPage('course')} />
+            initialCourseId={initialCourseId}
+            onOpenCourses={() => openStudyPage('course')}
+            onOpenLesson={(courseId, index) => openStudyPage('course', courseId, index)} />
         )}
         {dashboard && accountPanel === 'daily-word' && (
           <DailyWord accountId={dashboard.accountId} progress={courseProgress} onOpenCourses={() => openStudyPage('course')} />
@@ -790,7 +1001,7 @@ function StudentDashboard() {
                 <button className="button" disabled={savingSettings}>{savingSettings ? 'Saving…' : 'Save'}</button>
               </form>
               : <>
-                <p>Log in each day to build your streak. Course progress appears here after you open a lesson.</p>
+                <p>Complete a lesson on consecutive days to build a streak. Course progress appears here after you open a lesson.</p>
                 <button className="button outline" type="button" onClick={() => setAccountPanel('')}>Close</button>
               </>}
           </section>
@@ -805,22 +1016,27 @@ function StudentDashboard() {
                   <dt>Longest streak</dt>
                   <dd>{dashboard.longestStreak} {dashboard.longestStreak === 1 ? 'day' : 'days'}</dd>
                 </dl>
-              ) : <p>Log in on consecutive days to build a streak.</p>}
+              ) : <p>Complete a lesson on consecutive days to build a streak.</p>}
+              <dl className="streak-record">
+                <dt>Longest focus session</dt>
+                <dd>{longestFocus > 0 ? formatTimer(longestFocus) : 'No sessions yet'}</dd>
+              </dl>
             </section>
             <section className="student-card keep-learning-card">
               <h2 className="dashboard-card-title"><span className="dashboard-card-icon"><BookOpen size={23} aria-hidden="true" /></span>Keep learning</h2>
               {course ? (
                 <>
                   <h3>{course.title}</h3>
-                  <p>Pick up where you left off. One page at a time is enough.</p>
+                  {nextLesson && <p><strong>{nextIncomplete === -1 ? 'Review' : 'Next up'}</strong> · {nextLesson[0]} · About {nextMinutes} min</p>}
                   <label htmlFor="course-progress">Course progress</label>
                   <progress id="course-progress" value={course.completedPages} max={course.totalPages} />
                   <p>{course.completedPages} of {course.totalPages} pages complete</p>
                 </>
               ) : <p>Your most recent course will appear here after you open a lesson.</p>}
               <button className="keep-learning-link" type="button"
-                onClick={() => openStudyPage('course', course?.id ?? null)}>
-                {course?.id ? 'Open course' : 'Browse courses'} <ArrowRight size={18} aria-hidden="true" />
+                onClick={() => openStudyPage('course', recentCourse?.id ?? null, nextLesson ? nextIndex : null)}>
+                {nextLesson ? nextIncomplete === -1 ? 'Review course' : 'Start next lesson'
+                  : 'Browse courses'} <ArrowRight size={18} aria-hidden="true" />
               </button>
             </section>
           </div>
@@ -887,7 +1103,7 @@ function App() {
           <h2>Make study time work for you</h2>
           <div className="cards">
             <article><h3>Short lessons</h3><p>Focus on one idea at a time.</p></article>
-            <article><h3>Readable pages</h3><p>Adjust text size, spacing, and colors to suit you.</p></article>
+            <article><h3>Readable pages</h3><p>Switch to dark mode or a dyslexia-friendly font.</p></article>
             <article><h3>Visible progress</h3><p>See what you finished and where to pick up.</p></article>
             <article><h3>Focus Mode</h3><p>Hide menus and other distractions while you study.</p></article>
             <article><h3>Daily Streak</h3><p>See how many days in a row you studied.</p></article>

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { courses, viewedLessons } from './StarterCourse.jsx';
+import React, { useRef, useState } from 'react';
+import { courses } from './StarterCourse.jsx';
 import { reviewQuestions } from './reviewQuestions.js';
 
 function shuffle(items) {
@@ -12,19 +12,64 @@ function shuffle(items) {
 }
 
 function Flashcards({ entries }) {
+  const [round, setRound] = useState(entries);
+  const [queue, setQueue] = useState(entries);
+  const [missed, setMissed] = useState([]);
   const [index, setIndex] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
-  const { card: [question, answer], lessonTitle } = entries[index];
+  const cardButton = useRef(null);
+  const summary = useRef(null);
 
   function move(nextIndex) {
     setIndex(nextIndex);
     setShowAnswer(false);
   }
 
+  function startRound(cards) {
+    const shuffled = shuffle(cards);
+    setRound(shuffled);
+    setQueue(shuffled);
+    setMissed([]);
+    move(0);
+  }
+
+  function rateCard(known) {
+    const current = queue[index];
+    const next = queue.filter(card => card !== current);
+    if (!known) {
+      next.push(current);
+      if (!missed.includes(current)) setMissed([...missed, current]);
+    }
+    setQueue(next);
+    move(next.length ? index % next.length : 0);
+    if (next.length) cardButton.current.focus();
+  }
+
+  React.useEffect(() => {
+    if (!queue.length) summary.current?.focus();
+  }, [queue.length]);
+
+  if (!queue.length) {
+    return (
+      <div className="review-content">
+        <h3 ref={summary} tabIndex={-1}>Round complete</h3>
+        <p role="status">{round.length} of {round.length} cards known.</p>
+        <nav aria-label="Flashcard review options">
+          {missed.length > 0 && <button type="button" className="button" onClick={() => startRound(missed)}>
+            Review the cards I missed
+          </button>}
+          <button type="button" className="button outline" onClick={() => startRound(entries)}>Start over (shuffled)</button>
+        </nav>
+      </div>
+    );
+  }
+
+  const { card: [question, answer], lessonTitle } = queue[index];
   return (
     <div className="review-content">
-      <p>Card {index + 1} of {entries.length} · {lessonTitle}</p>
-      <button className="flashcard" type="button" data-flipped={showAnswer}
+      <p>Card {index + 1} of {queue.length} · {lessonTitle}</p>
+      <p role="status">{round.length - queue.length} of {round.length} cards known</p>
+      <button className="flashcard" ref={cardButton} type="button" data-flipped={showAnswer}
         aria-label={showAnswer ? 'Show question' : 'Reveal answer'}
         aria-describedby="flashcard-visible-text"
         onClick={() => setShowAnswer(current => !current)}>
@@ -42,31 +87,44 @@ function Flashcards({ entries }) {
         </span>
       </button>
       <span className="visually-hidden" role="status">{showAnswer ? answer : question}</span>
+      {showAnswer && (
+        <div className="review-controls">
+          <button className="button" type="button" onClick={() => rateCard(true)}>Got it</button>
+          <button className="button outline" type="button" onClick={() => rateCard(false)}>Still learning</button>
+        </div>
+      )}
       <nav aria-label="Flashcard navigation">
         <button type="button" className="button outline" disabled={index === 0}
           onClick={() => move(index - 1)}>Previous card</button>
-        <button type="button" className="button outline" disabled={index === entries.length - 1}
+        <button type="button" className="button outline" disabled={index === queue.length - 1}
           onClick={() => move(index + 1)}>Next card</button>
       </nav>
     </div>
   );
 }
 
-function Quiz({ entries }) {
+function Quiz({ entries, onOpenLesson }) {
   const [difficulty, setDifficulty] = useState('Easy');
   const [attempt, setAttempt] = useState(null);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [selected, setSelected] = useState('');
+  const questionHeading = useRef(null);
+  const answerDestination = useRef(null);
   const question = attempt?.questions[index];
 
   function startQuiz(event) {
     event.preventDefault();
     const questions = shuffle(entries.map(entry => {
       const [prompt, correct, ...incorrect] = entry[difficulty];
-      return { prompt, correct, choices: shuffle([correct, ...incorrect]) };
+      return { prompt, correct, choices: shuffle([correct, ...incorrect]), lessonTitle: entry.lessonTitle,
+        lessonIndex: entry.lessonIndex };
     }));
-    setAttempt({ difficulty, questions });
+    resetQuiz(difficulty, questions);
+  }
+
+  function resetQuiz(level, questions) {
+    setAttempt({ difficulty: level, questions });
     setIndex(0);
     setAnswers([]);
     setSelected('');
@@ -80,6 +138,14 @@ function Quiz({ entries }) {
 
   const checked = answers[index] !== undefined;
   const score = attempt?.questions.filter((item, position) => item.correct === answers[position]).length ?? 0;
+  const finished = checked && answers.length === attempt?.questions.length;
+  const missed = finished ? attempt.questions.filter((item, position) => item.correct !== answers[position]) : [];
+  const missedLessons = [...new Map(missed.map(item => [item.lessonIndex, item])).values()];
+
+  React.useEffect(() => {
+    if (checked) answerDestination.current?.focus();
+    else questionHeading.current?.focus();
+  }, [question, checked]);
 
   return (
     <>
@@ -94,7 +160,7 @@ function Quiz({ entries }) {
         <form className="review-content" onSubmit={submitAnswer}>
           <p>{attempt.difficulty} · Question {index + 1} of {attempt.questions.length}</p>
           <fieldset disabled={checked}>
-            <legend>{question.prompt}</legend>
+            <legend ref={questionHeading} tabIndex={-1}>{question.prompt}</legend>
             {question.choices.map(choice => (
               <label className="review-option" key={choice}>
                 <input type="radio" name="quiz-answer" required checked={selected === choice}
@@ -106,9 +172,27 @@ function Quiz({ entries }) {
           {checked ? (
             <div>
               <p role="status">{selected === question.correct ? 'Correct.' : `The answer is: ${question.correct}.`}</p>
-              {index + 1 === attempt.questions.length
-                ? <p><strong>Quiz complete.</strong> You got {score} of {attempt.questions.length} correct.</p>
-                : <button type="button" className="button" onClick={() => {
+              {finished
+                ? <div className="quiz-summary">
+                  <p role="status" ref={answerDestination} tabIndex={-1}><strong>Quiz complete.</strong> You got {score} of {attempt.questions.length} correct.
+                    {' '}{score === attempt.questions.length ? 'You got every question right!'
+                      : score / attempt.questions.length >= 0.6 ? 'Good work. Try the questions you missed to build on it.'
+                        : 'Every attempt helps. Revisit a lesson, then try again.'}</p>
+                  {missed.length > 0 && <>
+                    <button type="button" className="button" onClick={() => resetQuiz(attempt.difficulty,
+                      shuffle(missed).map(item => ({ ...item, choices: shuffle(item.choices) })))}>
+                      Retry the questions I missed
+                    </button>
+                    <h3>Lessons to revisit</h3>
+                    <ul>
+                      {missedLessons.map(item => (
+                        <li key={item.lessonIndex}><button type="button" className="button outline"
+                          onClick={() => onOpenLesson(item.lessonIndex)}>{item.lessonTitle}</button></li>
+                      ))}
+                    </ul>
+                  </>}
+                </div>
+                : <button type="button" className="button" ref={answerDestination} onClick={() => {
                   setIndex(index + 1);
                   setSelected('');
                 }}>Next question</button>}
@@ -120,26 +204,25 @@ function Quiz({ entries }) {
   );
 }
 
-export default function StudyReview({ progress, mode, onOpenCourses }) {
-  const available = courses.filter(course => viewedLessons(progress.courses?.[course.id]).length > 0);
-  const [courseId, setCourseId] = useState('');
+export default function StudyReview({ progress, mode, onOpenCourses, onOpenLesson, initialCourseId }) {
+  const available = courses.filter(course => progress.courses?.[course.id]?.completed?.length > 0);
+  const [courseId, setCourseId] = useState(initialCourseId ?? '');
   const course = available.find(item => item.id === courseId) ?? available[0];
 
   if (!course) {
     return (
       <section className="student-card course-reader">
-        <h2>Open a lesson to start reviewing</h2>
-        <p>Review material appears here as you view lessons in each course.</p>
+        <h2>Complete a lesson to unlock review material</h2>
+        <p>Flashcards and quizzes use lessons you’ve completed.</p>
         <button className="button" type="button" onClick={onOpenCourses}>Browse courses</button>
       </section>
     );
   }
 
   const record = progress.courses[course.id];
-  const viewed = viewedLessons(record);
-  const completedCount = record.completed?.length ?? 0;
+  const completed = record.completed ?? [];
   const entries = reviewQuestions[course.id].flatMap((entry, index) =>
-    viewed.includes(index) ? [{ ...entry, lessonTitle: course.lessons[index][0] }] : [],
+    completed.includes(index) ? [{ ...entry, lessonTitle: course.lessons[index][0], lessonIndex: index }] : [],
   );
   const cards = entries.flatMap(({ cards, lessonTitle }) => cards.map(card => ({ card, lessonTitle })));
 
@@ -152,11 +235,11 @@ export default function StudyReview({ progress, mode, onOpenCourses }) {
           {available.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}
         </select>
       </div>
-      <p><strong>{completedCount} of {course.lessons.length} lessons complete</strong></p>
-      <p>Review unlocked for {entries.length} of {course.lessons.length} lessons. Opening a lesson unlocks its review material.</p>
+      <p><strong>{completed.length} of {course.lessons.length} lessons complete</strong></p>
+      <p>Review unlocked for {entries.length} of {course.lessons.length} lessons. Completing a lesson unlocks its review material.</p>
       {mode === 'flashcards'
         ? <Flashcards key={course.id} entries={cards} />
-        : <Quiz key={course.id} entries={entries} />}
+        : <Quiz key={course.id} entries={entries} onOpenLesson={index => onOpenLesson(course.id, index)} />}
     </section>
   );
 }

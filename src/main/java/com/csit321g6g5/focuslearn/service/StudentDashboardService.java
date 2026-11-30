@@ -18,7 +18,7 @@ public class StudentDashboardService {
     }
 
     @Transactional
-    public void recordLogin(Long userId, ZoneId zone) {
+    public void recordActivity(Long userId, ZoneId zone) {
         User user = entities.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE);
         UserStreak streak = findStreak(userId);
         if (streak == null) {

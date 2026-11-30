@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
-import { courses, viewedLessons } from './StarterCourse.jsx';
+import { courses } from './StarterCourse.jsx';
 import dictionaryUrl from '../node_modules/word-list/words.txt?url';
 
 let dictionaryRequest;
@@ -48,7 +48,7 @@ function localDay() {
 }
 
 function dailyWords(progress) {
-  return courses.flatMap(course => viewedLessons(progress.courses?.[course.id]).flatMap(index =>
+  return courses.flatMap(course => (progress.courses?.[course.id]?.completed ?? []).flatMap(index =>
     (wordsByCourse[course.id][index] ?? []).map(([word, clue]) => ({
       word, clue, course: course.title, lesson: course.lessons[index][0],
     })),
@@ -112,7 +112,7 @@ function DailyWordTutorial() {
       <dialog className="student-card daily-word-tutorial" aria-labelledby="daily-word-tutorial-title" ref={dialog}>
         <h2 id="daily-word-tutorial-title" ref={title} tabIndex={-1}>How to play Daily Word</h2>
         <ol className="daily-word-instructions">
-          <li>Open a lesson to unlock a puzzle based on what you studied.</li>
+          <li>Complete a lesson to unlock a puzzle based on what you studied.</li>
           <li>Read the clue, enter a word with the shown number of letters, and select <strong>Check guess</strong>.</li>
           <li>Use the letter feedback to narrow down the answer. You have {maxGuesses} guesses.</li>
         </ol>
@@ -290,8 +290,8 @@ export default function DailyWord({ accountId, progress, onOpenCourses }) {
       <DailyWordTutorial />
       {puzzle ? <DailyPuzzle key={day} accountId={accountId} day={day} puzzle={puzzle} /> : (
         <section className="student-card daily-word-card">
-          <h2>View a lesson to unlock Daily Word</h2>
-          <p>Today’s puzzle will use a word from a lesson you’ve opened.</p>
+          <h2>Complete a lesson to unlock Daily Word</h2>
+          <p>Today’s puzzle will use a word from a lesson you’ve completed.</p>
           <button className="button" type="button" onClick={onOpenCourses}>Browse courses</button>
         </section>
       )}
