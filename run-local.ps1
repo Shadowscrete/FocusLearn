@@ -1,11 +1,13 @@
 #requires -Version 5.1
+param([switch]$NoBrowser)
+
 $ErrorActionPreference = 'Stop'
 
 $frontend = Join-Path $PSScriptRoot 'frontend'
 $logs = Join-Path $PSScriptRoot 'target/local-run'
 $backendUrl = 'http://127.0.0.1:8080'
 $frontendUrl = 'http://127.0.0.1:5173'
-$loginUrl = "$frontendUrl/auth?mode=login"
+$homeUrl = "$frontendUrl/"
 
 Add-Type -AssemblyName System.Net.Http
 $http = [System.Net.Http.HttpClient]::new()
@@ -27,7 +29,7 @@ function Test-FocusLearnApi([string]$BaseUrl) {
 
 function Test-FocusLearnFrontend {
     try {
-        $html = $http.GetStringAsync($loginUrl).GetAwaiter().GetResult()
+        $html = $http.GetStringAsync($homeUrl).GetAwaiter().GetResult()
         if ($html -notmatch '<title>FocusLearn \|' -or $html -notmatch '/@vite/client') { return $false }
         $entry = $http.GetAsync("$frontendUrl/src/main.jsx").GetAwaiter().GetResult()
         try {
@@ -75,14 +77,6 @@ try {
     }
 
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
-    if ($backendReady) {
-        Write-Host 'FocusLearn backend is already running on port 8080.'
-    } else {
-        $runtime = '--server.address=127.0.0.1 --server.port=8080 --server.servlet.session.cookie.secure=false --spring.datasource.hikari.maximum-pool-size=3 --spring.datasource.hikari.minimum-idle=0'
-        $maven = '/d /c .\mvnw.cmd -B -ntp "-Dspring-boot.run.arguments=' + $runtime + '" spring-boot:run'
-        Start-AppServer 'backend' $env:ComSpec $maven $PSScriptRoot { Test-FocusLearnApi $backendUrl }
-    }
-
     if ($frontendReady) {
         Write-Host 'FocusLearn frontend is already running on port 5173.'
     } else {
@@ -105,8 +99,24 @@ try {
         Start-AppServer 'frontend' (Get-Command node.exe).Source $vite $frontend { Test-FocusLearnFrontend }
     }
 
+    Write-Host "FocusLearn homepage: $homeUrl"
+    if (-not $NoBrowser) {
+        try {
+            Start-Process $homeUrl
+        } catch {
+            Write-Warning 'Open the homepage using the address above.'
+        }
+    }
+
+    if ($backendReady) {
+        Write-Host 'FocusLearn backend is already running on port 8080.'
+    } else {
+        $runtime = '--server.address=127.0.0.1 --server.port=8080 --server.servlet.session.cookie.secure=false --spring.datasource.hikari.maximum-pool-size=3 --spring.datasource.hikari.minimum-idle=0'
+        $maven = '/d /c .\mvnw.cmd -B -ntp "-Dspring-boot.run.arguments=' + $runtime + '" spring-boot:run'
+        Start-AppServer 'backend' $env:ComSpec $maven $PSScriptRoot { Test-FocusLearnApi $backendUrl }
+    }
+
     if (-not (Test-FocusLearnApi $frontendUrl)) { throw 'The frontend could not reach the FocusLearn API.' }
-    Write-Host "Open FocusLearn at $loginUrl"
 } finally {
     if ($locked) { $startup.ReleaseMutex() }
     $startup.Dispose()

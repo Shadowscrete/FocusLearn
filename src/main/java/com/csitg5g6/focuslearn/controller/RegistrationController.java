@@ -8,8 +8,11 @@ import com.csitg5g6.focuslearn.service.StudentCatalogService;
 import com.csitg5g6.focuslearn.service.StudentDashboardService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.DateTimeException;
@@ -100,6 +103,12 @@ public class RegistrationController {
         limiter.recordSuccess(email);
         startSession(user, timeZone(credentials.timeZone()), request);
         return ResponseEntity.ok(signedInUser(user));
+    }
+
+    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class})
+    public ResponseEntity<Map<String, String>> databaseUnavailable() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("message", "FocusLearn could not reach the database. Try again in a moment."));
     }
 
     private void startSession(User user, ZoneId zone, HttpServletRequest request) {

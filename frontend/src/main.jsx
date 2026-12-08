@@ -170,11 +170,13 @@ function LoginForm() {
     });
     setPending(true);
     setMessage('');
+    const signal = AbortSignal.timeout(12000);
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
+        signal,
       });
       const result = await response.json();
       if (response.ok) {
@@ -183,7 +185,7 @@ function LoginForm() {
         else setUsername(result.username);
       } else setMessage(result.message || 'Could not log in. Please try again.');
     } catch {
-      setMessage('Could not reach FocusLearn. Please try again.');
+      setMessage(signal.aborted ? 'Sign-in timed out. Please try again.' : 'Could not reach FocusLearn. Please try again.');
     } finally {
       setPending(false);
     }
