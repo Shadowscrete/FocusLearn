@@ -20,6 +20,7 @@ public class StudentDashboardService {
     @Transactional
     public void recordActivity(Long userId, ZoneId zone) {
         User user = entities.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE);
+        if (user == null) return; // account was deleted while the session was still open
         UserStreak streak = findStreak(userId);
         if (streak == null) {
             streak = new UserStreak();

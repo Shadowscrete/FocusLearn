@@ -22,9 +22,10 @@ public class AccessibilityProfile {
     @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
-    private String fontFamily;
-    private Integer fontSize;
-    private String colorTheme;
+    // Every column is NOT NULL in Supabase, so each setting starts with a default.
+    private String fontFamily = "Fredoka";
+    private Integer fontSize = 16;
+    private String colorTheme = "light";
     private Boolean focusModeDefault = false;
     private Float ttsSpeed = 1.0f;
     private Float lineSpacing = 1.0f;
