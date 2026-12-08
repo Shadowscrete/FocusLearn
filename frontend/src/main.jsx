@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, BookOpen, CircleHelp, Flame, Focus, LayoutDashboard, Layers, Puzzle } from 'lucide-react';
-import StarterCourse, { courses, courseProgressKey, recentStarterCourse, viewedLessons } from './StarterCourse.jsx';
+import StarterCourse from './StarterCourse.jsx';
+import { catalogCourses, courseForLesson, courseProgressKey, recordLesson, restoreBreak, restoreCourseProgress,
+  resumeLesson } from './courseCatalog.js';
 import StudyReview from './StudyReview.jsx';
 import DailyWord from './DailyWord.jsx';
 import AdminDashboard from './AdminDashboard.jsx';
@@ -502,6 +504,8 @@ function StudentDashboard() {
   const [draft, setDraft] = useState(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
+  const [courses, setCourses] = useState([]);
+  const [catalogError, setCatalogError] = useState(false);
   const [courseProgress, setCourseProgress] = useState({});
   const [initialCourseId, setInitialCourseId] = useState(null);
   const [courseLaunch, setCourseLaunch] = useState(0);
@@ -582,7 +586,10 @@ function StudentDashboard() {
       })
       .then(data => {
         if (!data) return;
-        setDashboard(data);
+        const { catalog, ...overview } = data;
+        const studentCourses = catalogCourses(catalog ?? []);
+        setCourses(studentCourses);
+        setDashboard(overview);
         setAvatar(data.avatar ?? '');
         setPreferences({ ...defaultPreferences, dyslexia: data.dyslexia === true });
         let restoredBreak = null;
@@ -592,16 +599,12 @@ function StudentDashboard() {
           const stored = JSON.parse(window.localStorage.getItem(`focuslearn.preferences.${data.accountId}`));
           if (stored) setPreferences({ dark: stored.dark === true, dyslexia: stored.dyslexia === true });
           const progress = JSON.parse(window.localStorage.getItem(courseProgressKey(data.accountId)));
-          if (progress) setCourseProgress(progress);
+          setCourseProgress(restoreCourseProgress(progress, studentCourses));
           const savedFocus = Number(window.localStorage.getItem(`focuslearn.longest-focus.${data.accountId}`));
           if (Number.isSafeInteger(savedFocus) && savedFocus > 0) setLongestFocus(savedFocus);
           const savedBreak = JSON.parse(window.localStorage.getItem(`focuslearn.break.${data.accountId}`));
-          const savedCourse = courses.find(item => item.id === savedBreak?.courseId);
-          if (savedCourse && Number.isFinite(savedBreak.endAt) && Number.isInteger(savedBreak.index)
-              && savedCourse.lessons[savedBreak.index]) {
-            restoredBreak = savedBreak;
-            setBreakSession(savedBreak);
-          }
+          restoredBreak = restoreBreak(savedBreak, studentCourses);
+          setBreakSession(restoredBreak);
         } catch {
           setMessage('Could not load your saved settings in this browser.');
         }
@@ -612,6 +615,37 @@ function StudentDashboard() {
       });
     return () => controller.abort();
   }, []);
+
+  const accountId = dashboard?.accountId;
+  useEffect(() => {
+    if (!accountId || accountPanel !== 'course') return;
+    let request;
+    async function refreshCatalog() {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const response = await fetch('/api/auth/student-catalog', { signal: controller.signal, cache: 'no-store' });
+        if (response.status === 401 || response.status === 403) {
+          window.location.replace('/auth?mode=login');
+          return;
+        }
+        if (!response.ok) throw new Error('Catalog unavailable');
+        const catalog = await response.json();
+        if (controller.signal.aborted) return;
+        setCourses(catalogCourses(catalog));
+        setCatalogError(false);
+      } catch {
+        if (!controller.signal.aborted) setCatalogError(true);
+      }
+    }
+    refreshCatalog();
+    window.addEventListener('focus', refreshCatalog);
+    return () => {
+      request?.abort();
+      window.removeEventListener('focus', refreshCatalog);
+    };
+  }, [accountId, accountPanel, courseLaunch]);
 
   async function saveSettings(event) {
     event.preventDefault();
@@ -693,13 +727,17 @@ function StudentDashboard() {
     }
   }
 
-  const course = recentStarterCourse(courseProgress) ?? dashboard?.recentCourse;
-  const recentCourse = courses.find(item => item.id === course?.id);
-  const recentRecord = courseProgress.courses?.[recentCourse?.id];
-  const nextIncomplete = recentCourse?.lessons.findIndex((_, index) => !recentRecord?.completed?.includes(index));
-  const nextIndex = nextIncomplete === -1 ? recentRecord?.index ?? 0 : nextIncomplete;
-  const nextLesson = recentCourse?.lessons[nextIndex];
-  const nextMinutes = nextLesson ? Math.max(1, Math.ceil(nextLesson.slice(1).join(' ').trim().split(/\s+/).length / 200)) : null;
+  const recentCourse = courseForLesson(courses, courseProgress.recent);
+  const course = recentCourse ? {
+    title: recentCourse.title,
+    completedPages: recentCourse.lessons.filter(lesson => courseProgress.completed?.includes(lesson.id)).length,
+    totalPages: recentCourse.lessons.length,
+  } : dashboard?.recentCourse;
+  const nextIncomplete = recentCourse?.lessons.find(lesson => !courseProgress.completed?.includes(lesson.id));
+  const nextLesson = nextIncomplete ?? (recentCourse && resumeLesson(recentCourse, courseProgress));
+  const nextText = nextLesson ? [...(nextLesson.starter?.content ?? []), ...nextLesson.pages.map(page => page.bodyText)]
+    .join(' ').trim() : '';
+  const nextMinutes = nextText ? Math.max(1, Math.ceil(nextText.split(/\s+/).length / 200)) : null;
   const breakKey = dashboard ? `focuslearn.break.${dashboard.accountId}` : null;
   const focusKey = dashboard ? `focuslearn.longest-focus.${dashboard.accountId}` : null;
   const saveFocusSession = React.useCallback(() => {
@@ -729,17 +767,10 @@ function StudentDashboard() {
     }
   }, [breakKey]);
 
-  function openStudyPage(page, courseId = null, lessonIndex = null) {
+  function openStudyPage(page, courseId = null, lessonId = null) {
     if (!focusPages.includes(page)) endFocus();
-    if (page === 'course' && lessonIndex !== null) {
-      const record = courseProgress.courses?.[courseId];
-      updateCourseProgress({
-        recent: courseId,
-        courses: { ...courseProgress.courses, [courseId]: {
-          index: lessonIndex, completed: record?.completed ?? [],
-          viewed: [...new Set([...viewedLessons(record), lessonIndex])],
-        } },
-      });
+    if (page === 'course') {
+      if (lessonId !== null) updateCourseProgress(recordLesson(courseProgress, courseId, lessonId));
       setCourseLaunch(current => current + 1);
     }
     completionSequence.current += 1;
@@ -759,12 +790,12 @@ function StudentDashboard() {
     else setFocusStartedAt(Date.now());
   }
 
-  function takeBreak(courseId) {
+  function takeBreak(lessonId) {
     if (breakSession?.endAt) {
       stopBreakDialog.current.showModal();
       return;
     }
-    setBreakSession({ courseId, index: courseProgress.courses?.[courseId]?.index ?? 0, endAt: null });
+    setBreakSession({ lessonId, endAt: null });
     startBreakDialog.current.showModal();
   }
 
@@ -772,7 +803,8 @@ function StudentDashboard() {
     if (stopBreakDialog.current.open) stopBreakDialog.current.close();
     clearSavedBreak();
     setBreakSession(null);
-    openStudyPage('course', breakSession.courseId, breakSession.index);
+    const savedCourse = courseForLesson(courses, breakSession.lessonId);
+    openStudyPage('course', savedCourse?.id ?? null, savedCourse ? breakSession.lessonId : null);
     if (expired) breakDialog.current.showModal();
   }
 
@@ -789,9 +821,9 @@ function StudentDashboard() {
     }
   }
 
-  async function completeLesson(courseId, courseComplete, index) {
+  async function completeLesson(courseId, courseComplete, lessonId) {
     const sequence = ++completionSequence.current;
-    const lesson = { courseId, courseComplete, index };
+    const lesson = { courseId, courseComplete, lessonId };
     setCompletion({ ...lesson, message: 'Lesson complete!' });
     try {
       const response = await fetch('/api/auth/student-activity', { method: 'POST' });
@@ -974,25 +1006,29 @@ function StudentDashboard() {
         <dialog className="student-card study-break-dialog" ref={breakDialog}
           aria-labelledby="break-finished-title" aria-describedby="break-finished-description">
           <h2 id="break-finished-title">Break’s over</h2>
-          <p id="break-finished-description">Your saved lesson is ready to continue.</p>
+          <p id="break-finished-description">You can return to studying.</p>
           <form method="dialog">
             <button className="button" type="submit">Continue lesson</button>
           </form>
         </dialog>
         {dashboard && accountPanel === 'course' && (
-          <StarterCourse key={`${initialCourseId ?? 'catalog'}-${courseLaunch}`} initialCourseId={initialCourseId}
-            progress={courseProgress} onProgressChange={updateCourseProgress}
-            focusMode={focusMode} onTakeBreak={takeBreak} onLessonComplete={completeLesson}
-            completion={completion} onOpenReview={openStudyPage} />
+          <>
+            {catalogError && <p role="status">Could not refresh courses. Refresh the page to try again.</p>}
+            <StarterCourse key={`${initialCourseId ?? 'catalog'}-${courseLaunch}`} initialCourseId={initialCourseId}
+              courses={courses} progress={courseProgress} onProgressChange={updateCourseProgress}
+              focusMode={focusMode} onTakeBreak={takeBreak} onLessonComplete={completeLesson}
+              completion={completion} onOpenReview={openStudyPage} />
+          </>
         )}
         {dashboard && (accountPanel === 'flashcards' || accountPanel === 'quiz') && (
-          <StudyReview key={accountPanel} progress={courseProgress} mode={accountPanel}
+          <StudyReview key={accountPanel} courses={courses} progress={courseProgress} mode={accountPanel}
             initialCourseId={initialCourseId}
             onOpenCourses={() => openStudyPage('course')}
-            onOpenLesson={(courseId, index) => openStudyPage('course', courseId, index)} />
+            onOpenLesson={(courseId, lessonId) => openStudyPage('course', courseId, lessonId)} />
         )}
         {dashboard && accountPanel === 'daily-word' && (
-          <DailyWord accountId={dashboard.accountId} progress={courseProgress} onOpenCourses={() => openStudyPage('course')} />
+          <DailyWord accountId={dashboard.accountId} courses={courses} progress={courseProgress}
+            onOpenCourses={() => openStudyPage('course')} />
         )}
         {(accountPanel === 'settings' || accountPanel === 'help') && (
           <section className="student-card student-account-panel" aria-labelledby="account-panel-title">
@@ -1039,15 +1075,17 @@ function StudentDashboard() {
               {course ? (
                 <>
                   <h3>{course.title}</h3>
-                  {nextLesson && <p><strong>{nextIncomplete === -1 ? 'Review' : 'Next up'}</strong> · {nextLesson[0]} · About {nextMinutes} min</p>}
+                  {nextLesson && <p><strong>{nextIncomplete ? 'Next up' : 'Review'}</strong> · {nextLesson.title}
+                    {nextMinutes && <> · About {nextMinutes} min</>}
+                  </p>}
                   <label htmlFor="course-progress">Course progress</label>
                   <progress id="course-progress" value={course.completedPages} max={course.totalPages} />
-                  <p>{course.completedPages} of {course.totalPages} pages complete</p>
+                  <p>{course.completedPages} of {course.totalPages} {recentCourse ? 'lessons' : 'pages'} complete</p>
                 </>
               ) : <p>Your most recent course will appear here after you open a lesson.</p>}
               <button className="keep-learning-link" type="button"
-                onClick={() => openStudyPage('course', recentCourse?.id ?? null, nextLesson ? nextIndex : null)}>
-                {nextLesson ? nextIncomplete === -1 ? 'Review course' : 'Start next lesson'
+                onClick={() => openStudyPage('course', recentCourse?.id ?? null, nextLesson?.id ?? null)}>
+                {nextLesson ? nextIncomplete ? 'Start next lesson' : 'Review course'
                   : 'Browse courses'} <ArrowRight size={18} aria-hidden="true" />
               </button>
             </section>

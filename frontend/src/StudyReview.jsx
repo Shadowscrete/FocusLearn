@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import { courses } from './StarterCourse.jsx';
 import { reviewQuestions } from './reviewQuestions.js';
 
 function shuffle(items) {
@@ -118,7 +117,7 @@ function Quiz({ entries, onOpenLesson }) {
     const questions = shuffle(entries.map(entry => {
       const [prompt, correct, ...incorrect] = entry[difficulty];
       return { prompt, correct, choices: shuffle([correct, ...incorrect]), lessonTitle: entry.lessonTitle,
-        lessonIndex: entry.lessonIndex };
+        lessonId: entry.lessonId };
     }));
     resetQuiz(difficulty, questions);
   }
@@ -140,7 +139,7 @@ function Quiz({ entries, onOpenLesson }) {
   const score = attempt?.questions.filter((item, position) => item.correct === answers[position]).length ?? 0;
   const finished = checked && answers.length === attempt?.questions.length;
   const missed = finished ? attempt.questions.filter((item, position) => item.correct !== answers[position]) : [];
-  const missedLessons = [...new Map(missed.map(item => [item.lessonIndex, item])).values()];
+  const missedLessons = [...new Map(missed.map(item => [item.lessonId, item])).values()];
 
   React.useEffect(() => {
     if (checked) answerDestination.current?.focus();
@@ -186,8 +185,8 @@ function Quiz({ entries, onOpenLesson }) {
                     <h3>Lessons to revisit</h3>
                     <ul>
                       {missedLessons.map(item => (
-                        <li key={item.lessonIndex}><button type="button" className="button outline"
-                          onClick={() => onOpenLesson(item.lessonIndex)}>{item.lessonTitle}</button></li>
+                        <li key={item.lessonId}><button type="button" className="button outline"
+                          onClick={() => onOpenLesson(item.lessonId)}>{item.lessonTitle}</button></li>
                       ))}
                     </ul>
                   </>}
@@ -204,12 +203,19 @@ function Quiz({ entries, onOpenLesson }) {
   );
 }
 
-export default function StudyReview({ progress, mode, onOpenCourses, onOpenLesson, initialCourseId }) {
-  const available = courses.filter(course => progress.courses?.[course.id]?.completed?.length > 0);
+export default function StudyReview({ courses, progress, mode, onOpenCourses, onOpenLesson, initialCourseId }) {
+  const completed = new Set(progress.completed ?? []);
+  const available = courses.flatMap(course => {
+    const entries = course.lessons.flatMap(lesson => {
+      const entry = lesson.starter && reviewQuestions[lesson.starter.courseId]?.[lesson.starter.index];
+      return entry && completed.has(lesson.id) ? [{ ...entry, lessonTitle: lesson.title, lessonId: lesson.id }] : [];
+    });
+    return entries.length ? [{ course, entries }] : [];
+  });
   const [courseId, setCourseId] = useState(initialCourseId ?? '');
-  const course = available.find(item => item.id === courseId) ?? available[0];
+  const selection = available.find(item => item.course.id === courseId) ?? available[0];
 
-  if (!course) {
+  if (!selection) {
     return (
       <section className="student-card course-reader">
         <h2>Complete a lesson to unlock review material</h2>
@@ -219,11 +225,8 @@ export default function StudyReview({ progress, mode, onOpenCourses, onOpenLesso
     );
   }
 
-  const record = progress.courses[course.id];
-  const completed = record.completed ?? [];
-  const entries = reviewQuestions[course.id].flatMap((entry, index) =>
-    completed.includes(index) ? [{ ...entry, lessonTitle: course.lessons[index][0], lessonIndex: index }] : [],
-  );
+  const { course, entries } = selection;
+  const completedCount = course.lessons.filter(lesson => completed.has(lesson.id)).length;
   const cards = entries.flatMap(({ cards, lessonTitle }) => cards.map(card => ({ card, lessonTitle })));
 
   return (
@@ -232,14 +235,14 @@ export default function StudyReview({ progress, mode, onOpenCourses, onOpenLesso
       <div className="review-controls">
         <label htmlFor="review-course">Course</label>
         <select id="review-course" value={course.id} onChange={event => setCourseId(event.target.value)}>
-          {available.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}
+          {available.map(({ course: item }) => <option value={item.id} key={item.id}>{item.title}</option>)}
         </select>
       </div>
-      <p><strong>{completed.length} of {course.lessons.length} lessons complete</strong></p>
+      <p><strong>{completedCount} of {course.lessons.length} lessons complete</strong></p>
       <p>Review unlocked for {entries.length} of {course.lessons.length} lessons. Completing a lesson unlocks its review material.</p>
       {mode === 'flashcards'
         ? <Flashcards key={course.id} entries={cards} />
-        : <Quiz key={course.id} entries={entries} onOpenLesson={index => onOpenLesson(course.id, index)} />}
+        : <Quiz key={course.id} entries={entries} onOpenLesson={lessonId => onOpenLesson(course.id, lessonId)} />}
     </section>
   );
 }

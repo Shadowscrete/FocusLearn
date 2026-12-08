@@ -232,6 +232,13 @@ footer{border-top:1px solid #c5d0ba;margin-top:1rem}
 .student-layout[data-focus-mode="on"] .course-reader{margin-top:0;border:0;padding:0}
 .student-layout[data-focus-mode="on"] .course-reader h1{font-size:clamp(1.85rem,5vw,2.85rem)}
 .course-reader p{max-width:62ch}
+.course-outline{margin-block:.85rem}
+.course-outline summary{font-weight:700;cursor:pointer}
+.course-outline ol{margin:.25rem 0;padding-inline-start:1.5rem}
+.course-outline-link{min-height:44px;padding:.35rem 0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.course-outline-link[aria-current]{font-weight:700;text-decoration:underline;text-underline-offset:.2em}
+.course-page p{white-space:pre-line}
+.course-page img{max-width:100%;height:auto}
 .lesson-speech{min-width:0}
 .lesson-speech-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem .75rem}
 .lesson-speech select{min-height:44px;max-width:100%;padding:.35rem .6rem;border:1px solid #8da77d;border-radius:.6rem;background:transparent;color:inherit;font:inherit}

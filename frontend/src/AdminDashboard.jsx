@@ -92,7 +92,7 @@ function CatalogDialog({ action, courses, courseId, onSubmit, onClose }) {
                 <label htmlFor="catalog-order">Display order</label>
                 <input id="catalog-order" name="sequenceOrder" type="number" min={0} max={2147483647} step={1}
                   aria-describedby="catalog-order-hint" defaultValue={record?.sequenceOrder ?? ''} />
-                <p id="catalog-order-hint">Optional. Lower numbers appear first.</p>
+                <p id="catalog-order-hint">Lower numbers appear first. Leave blank to place the module last.</p>
               </>
             )}
           </fieldset>

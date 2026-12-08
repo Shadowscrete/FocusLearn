@@ -135,8 +135,16 @@ public class AdminCatalogService {
         } catch (NumberFormatException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a course.");
         }
-        module.setCourse(findCourse(courseId));
-        module.setSequenceOrder(sequenceOrder(input.sequenceOrder()));
+        Course course = findCourse(courseId);
+        Integer order = sequenceOrder(input.sequenceOrder());
+        module.setCourse(course);
+        module.setSequenceOrder(order == null ? nextModuleOrder(course) : order);
+    }
+
+    private Integer nextModuleOrder(Course course) {
+        Integer last = entities.createQuery("select max(m.sequenceOrder) from Module m where m.course = :course", Integer.class)
+                .setParameter("course", course).getSingleResult();
+        return last == null ? 1 : (int) Math.min((long) last + 1, Integer.MAX_VALUE);
     }
 
     private static String requiredTitle(String value) {

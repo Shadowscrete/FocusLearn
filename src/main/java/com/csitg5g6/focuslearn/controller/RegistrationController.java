@@ -4,6 +4,7 @@ import com.csitg5g6.focuslearn.entity.User;
 import com.csitg5g6.focuslearn.repository.UserRepository;
 import com.csitg5g6.focuslearn.service.AuthRateLimiter;
 import com.csitg5g6.focuslearn.service.PasswordHasher;
+import com.csitg5g6.focuslearn.service.StudentCatalogService;
 import com.csitg5g6.focuslearn.service.StudentDashboardService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -15,6 +16,7 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -31,13 +33,15 @@ public class RegistrationController {
     private static final String SESSION_ZONE = "focuslearnTimeZone";
     private final UserRepository users;
     private final StudentDashboardService dashboards;
+    private final StudentCatalogService catalog;
     private final PasswordHasher passwords;
     private final AuthRateLimiter limiter;
 
-    public RegistrationController(UserRepository users, StudentDashboardService dashboards,
+    public RegistrationController(UserRepository users, StudentDashboardService dashboards, StudentCatalogService catalog,
                                   PasswordHasher passwords, AuthRateLimiter limiter) {
         this.users = users;
         this.dashboards = dashboards;
+        this.catalog = catalog;
         this.passwords = passwords;
         this.limiter = limiter;
     }
@@ -175,8 +179,15 @@ public class RegistrationController {
         if (!"STUDENT".equals(user.getRole())) return ResponseEntity.status(403).build();
         ZoneId zone = timeZone((String) request.getSession(false).getAttribute(SESSION_ZONE));
         dashboards.recordActivity(user.getUserID(), zone);
-        var dashboard = dashboards.overview(user, zone);
-        return ResponseEntity.ok(Map.of("currentStreak", dashboard.currentStreak(), "longestStreak", dashboard.longestStreak()));
+        return ResponseEntity.ok(dashboards.streak(user.getUserID(), zone));
+    }
+
+    @GetMapping("/student-catalog")
+    public ResponseEntity<List<StudentCatalogService.CourseView>> studentCatalog(HttpServletRequest request) {
+        User user = sessionUser(request);
+        if (user == null) return ResponseEntity.status(401).build();
+        if (!"STUDENT".equals(user.getRole())) return ResponseEntity.status(403).build();
+        return ResponseEntity.ok(catalog.courses());
     }
 
     @GetMapping("/student-dashboard")

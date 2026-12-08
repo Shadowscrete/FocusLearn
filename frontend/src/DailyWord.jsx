@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
-import { courses } from './StarterCourse.jsx';
 import dictionaryUrl from '../node_modules/word-list/words.txt?url';
 
 let dictionaryRequest;
@@ -47,12 +46,12 @@ function localDay() {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000;
 }
 
-function dailyWords(progress) {
-  return courses.flatMap(course => (progress.courses?.[course.id]?.completed ?? []).flatMap(index =>
-    (wordsByCourse[course.id][index] ?? []).map(([word, clue]) => ({
-      word, clue, course: course.title, lesson: course.lessons[index][0],
-    })),
-  ));
+function dailyWords(courses, progress) {
+  return courses.flatMap(course => course.lessons.flatMap(lesson => {
+    if (!lesson.starter || !progress.completed?.includes(lesson.id)) return [];
+    const words = wordsByCourse[lesson.starter.courseId]?.[lesson.starter.index] ?? [];
+    return words.map(([word, clue]) => ({ word, clue, course: course.title, lesson: lesson.title }));
+  }));
 }
 
 function restoreGame(key, day, fallback) {
@@ -269,7 +268,7 @@ function DailyPuzzle({ accountId, day, puzzle }) {
   );
 }
 
-export default function DailyWord({ accountId, progress, onOpenCourses }) {
+export default function DailyWord({ accountId, courses, progress, onOpenCourses }) {
   const [day, setDay] = useState(localDay);
 
   useEffect(() => {
@@ -282,7 +281,7 @@ export default function DailyWord({ accountId, progress, onOpenCourses }) {
     };
   }, []);
 
-  const pool = dailyWords(progress);
+  const pool = dailyWords(courses, progress);
   const offset = [...accountId].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0, 0);
   const puzzle = pool.length ? pool[(day + offset) % pool.length] : null;
   return (

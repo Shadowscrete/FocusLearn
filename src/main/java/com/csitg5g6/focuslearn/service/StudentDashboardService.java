@@ -6,15 +6,18 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StudentDashboardService {
     private final EntityManager entities;
+    private final StudentCatalogService catalog;
 
-    public StudentDashboardService(EntityManager entities) {
+    public StudentDashboardService(EntityManager entities, StudentCatalogService catalog) {
         this.entities = entities;
+        this.catalog = catalog;
     }
 
     @Transactional
@@ -41,13 +44,19 @@ public class StudentDashboardService {
     @Transactional(readOnly = true)
     public Dashboard overview(User user, ZoneId zone) {
         Long id = user.getUserID();
-        UserStreak streak = findStreak(id);
+        Streak streak = streak(id, zone);
+        return new Dashboard(id.toString(), user.getUsername(), streak.currentStreak(), streak.longestStreak(),
+                recentCourse(id), user.getAvatar(), user.getDyslexia(), "tour".equals(user.getOnboardingStage()),
+                catalog.courses());
+    }
+
+    @Transactional(readOnly = true)
+    public Streak streak(Long userId, ZoneId zone) {
+        UserStreak streak = findStreak(userId);
         LocalDate yesterday = LocalDate.now(zone).minusDays(1);
         int current = streak != null && streak.getLastActiveDate() != null
                 && !streak.getLastActiveDate().isBefore(yesterday) ? count(streak.getCurrentStreak()) : 0;
-        return new Dashboard(user.getUserID().toString(), user.getUsername(), current,
-                streak == null ? 0 : count(streak.getLongestStreak()), recentCourse(id),
-                user.getAvatar(), user.getDyslexia(), "tour".equals(user.getOnboardingStage()));
+        return new Streak(current, streak == null ? 0 : count(streak.getLongestStreak()));
     }
 
     private UserStreak findStreak(Long userId) {
@@ -81,6 +90,8 @@ public class StudentDashboardService {
     }
 
     public record Dashboard(String accountId, String username, int currentStreak, int longestStreak,
-                            RecentCourse recentCourse, String avatar, Boolean dyslexia, boolean tourPending) {}
+                            RecentCourse recentCourse, String avatar, Boolean dyslexia, boolean tourPending,
+                            List<StudentCatalogService.CourseView> catalog) {}
+    public record Streak(int currentStreak, int longestStreak) {}
     public record RecentCourse(String title, long completedPages, long totalPages) {}
 }
