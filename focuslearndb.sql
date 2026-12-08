@@ -1,1 +1,0 @@
-CREATE DATABASE focuslearn_db;
