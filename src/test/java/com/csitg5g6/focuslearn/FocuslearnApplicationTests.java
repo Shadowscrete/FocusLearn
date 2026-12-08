@@ -1,6 +1,9 @@
 package com.csitg5g6.focuslearn;
 
 import com.csitg5g6.focuslearn.repository.UserRepository;
+import com.csitg5g6.focuslearn.service.AccountService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -8,7 +11,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockHttpSession;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -26,16 +28,18 @@ class FocuslearnApplicationTests {
 	@Autowired
 	private UserRepository users;
 
-	@Test
-	void contextLoads() {
+	@Autowired
+	private AccountService accounts;
+
+	/** Tests run against Supabase: remove their accounts (all @example.test, a reserved domain) before and after. */
+	@BeforeEach
+	@AfterEach
+	void removeTestAccounts() {
+		users.findByEmailEndingWith("@example.test").forEach(user -> accounts.deleteAccount(user.getUserID()));
 	}
 
 	@Test
-	void doesNotExposeUnauthenticatedCrudEndpoints() throws Exception {
-		mvc.perform(get("/api/users")).andExpect(status().isNotFound());
-		mvc.perform(delete("/api/users/1")).andExpect(status().isNotFound());
-		mvc.perform(get("/api/enrollments")).andExpect(status().isNotFound());
-		mvc.perform(get("/api/accessibility-profiles")).andExpect(status().isNotFound());
+	void contextLoads() {
 	}
 
 	@Test

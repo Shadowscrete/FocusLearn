@@ -37,3 +37,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# old embedded copy of the backend (has its own .git)
+/focuslearn/

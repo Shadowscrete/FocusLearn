@@ -111,7 +111,7 @@ function SignUpForm() {
     <>
       <form className="signup-form" onSubmit={submit}>
           <label htmlFor="signup-username">Username</label>
-          <input id="signup-username" name="username" autoComplete="username" required minLength={3} maxLength={50} />
+          <input id="signup-username" name="username" autoComplete="username" required minLength={3} maxLength={18} />
           <label htmlFor="signup-email">Email</label>
           <input id="signup-email" name="email" type="email" autoComplete="email" required maxLength={254} />
           <label htmlFor="signup-password">Password</label>
@@ -250,7 +250,7 @@ function ProfileSettings({ username, avatar, onAvatarChange, onUsernameChange })
     <>
       <div className="signup-form">
         <label htmlFor="profile-username">Username</label>
-        <input id="profile-username" autoComplete="username" required minLength={3} maxLength={50}
+        <input id="profile-username" autoComplete="username" required minLength={3} maxLength={18}
           value={username} onChange={event => onUsernameChange(event.target.value)} />
       </div>
       <AvatarPicker username={username} avatar={avatar} onChange={onAvatarChange} />
@@ -604,9 +604,9 @@ function StudentDashboard() {
   async function saveSettings(event) {
     event.preventDefault();
     const username = draft.username.trim();
-    if (username.length < 3 || username.length > 50) {
+    if (username.length < 3 || username.length > 18) {
       setSettingsTab('Profile');
-      setSettingsMessage('Enter a username of 3 to 50 characters.');
+      setSettingsMessage('Enter a username of 3 to 18 characters.');
       return;
     }
 
