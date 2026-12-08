@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockHttpSession;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,6 +28,14 @@ class FocuslearnApplicationTests {
 
 	@Test
 	void contextLoads() {
+	}
+
+	@Test
+	void doesNotExposeUnauthenticatedCrudEndpoints() throws Exception {
+		mvc.perform(get("/api/users")).andExpect(status().isNotFound());
+		mvc.perform(delete("/api/users/1")).andExpect(status().isNotFound());
+		mvc.perform(get("/api/enrollments")).andExpect(status().isNotFound());
+		mvc.perform(get("/api/accessibility-profiles")).andExpect(status().isNotFound());
 	}
 
 	@Test
