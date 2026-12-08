@@ -54,6 +54,9 @@ function Start-AppServer($Name, $Executable, $Arguments, $Directory, [scriptbloc
         if ($server.HasExited) { break }
         Start-Sleep -Milliseconds 500
     }
+    if ($Name -eq 'backend' -and (Select-String -LiteralPath $stdout -Quiet -Pattern 'PSQLException: The connection attempt failed|Unable to obtain connection from database')) {
+        throw "FocusLearn could not connect to Supabase. The homepage is available at $homeUrl. See $stdout for the database error."
+    }
     throw "$Name did not become ready. See $stdout and $stderr."
 }
 
