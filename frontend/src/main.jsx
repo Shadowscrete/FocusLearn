@@ -4,10 +4,12 @@ import { ArrowRight, BookOpen, CircleHelp, Flame, Focus, LayoutDashboard, Layers
 import StarterCourse, { courses, courseProgressKey, recentStarterCourse, viewedLessons } from './StarterCourse.jsx';
 import StudyReview from './StudyReview.jsx';
 import DailyWord from './DailyWord.jsx';
+import AdminDashboard from './AdminDashboard.jsx';
 import '@fontsource-variable/fredoka';
 import '@fontsource/opendyslexic/400.css';
 import '@fontsource/opendyslexic/700.css';
 import './style.css';
+import './admin.css';
 
 const featurePreviews = [
   {
@@ -132,6 +134,12 @@ function studentPath(session) {
   return session.onboardingStage === 'setup' ? '/onboarding' : '/student';
 }
 
+function signedInPath(session) {
+  if (session.role === 'ADMIN') return '/admin';
+  if (session.role === 'STUDENT') return studentPath(session);
+  return null;
+}
+
 function LoginForm() {
   const [username, setUsername] = useState('');
   const [message, setMessage] = useState('');
@@ -142,8 +150,10 @@ function LoginForm() {
     fetch('/api/auth/session', { signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(session => {
-        if (session?.role === 'STUDENT') window.location.replace(studentPath(session));
-        else if (session) setUsername(session.username);
+        if (!session) return;
+        const path = signedInPath(session);
+        if (path) window.location.replace(path);
+        else setUsername(session.username);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -165,9 +175,11 @@ function LoginForm() {
         body,
       });
       const result = await response.json();
-      if (response.ok && result.role === 'STUDENT') window.location.replace(studentPath(result));
-      else if (response.ok) setUsername(result.username);
-      else setMessage(result.message || 'Could not log in. Please try again.');
+      if (response.ok) {
+        const path = signedInPath(result);
+        if (path) window.location.replace(path);
+        else setUsername(result.username);
+      } else setMessage(result.message || 'Could not log in. Please try again.');
     } catch {
       setMessage('Could not reach FocusLearn. Please try again.');
     } finally {
@@ -1146,7 +1158,8 @@ function App() {
 const pagePath = window.location.pathname.replace(/\/$/, '');
 if (pagePath === '/student') document.title = 'Student dashboard | FocusLearn';
 if (pagePath === '/onboarding') document.title = 'Set up your profile | FocusLearn';
+if (pagePath === '/admin') document.title = 'Course catalog | FocusLearn';
 createRoot(document.getElementById('root')).render(
   pagePath === '/auth' ? <AuthPage /> : pagePath === '/student' ? <StudentDashboard />
-    : pagePath === '/onboarding' ? <OnboardingPage /> : <App />,
+    : pagePath === '/onboarding' ? <OnboardingPage /> : pagePath === '/admin' ? <AdminDashboard /> : <App />,
 );

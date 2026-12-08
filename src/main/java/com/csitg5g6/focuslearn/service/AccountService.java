@@ -14,8 +14,7 @@ public class AccountService {
     }
 
     /**
-     * Deletes a user and every row that points at them. Progress and enrollments are removed first
-     * because User does not cascade to them; the accessibility profile and streak cascade from User.
+     * Deletes a user and their learning records. Modules outlive their creator account.
      */
     @Transactional
     public boolean deleteAccount(Long userId) {
@@ -24,6 +23,8 @@ public class AccountService {
         entities.createQuery("delete from UserProgress p where p.user.userID = :id")
                 .setParameter("id", userId).executeUpdate();
         entities.createQuery("delete from Enrollment e where e.user.userID = :id")
+                .setParameter("id", userId).executeUpdate();
+        entities.createQuery("update Module m set m.creator = null where m.creator.userID = :id")
                 .setParameter("id", userId).executeUpdate();
         entities.remove(user);
         return true;
